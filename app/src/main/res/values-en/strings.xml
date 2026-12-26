@@ -1,0 +1,30 @@
+<resources>
+    <string name="app_name">PulseSport</string>
+    <string name="nav_scores">Scores</string>
+    <string name="nav_standings">Standings</string>
+    <string name="nav_news">News</string>
+    <string name="nav_alerts">Settings</string>
+
+    <string name="channel_scores_name">Live Scores &amp; Alerts</string>
+    <string name="channel_scores_desc">Track scoring plays, lead changes, and final scores</string>
+    <string name="channel_reminders_name">Kickoff Reminders</string>
+    <string name="channel_reminders_desc">Get notified before your followed games start</string>
+
+    <string name="status_live">LIVE</string>
+    <string name="status_upcoming">Upcoming</string>
+    <string name="status_final">Final</string>
+
+    <string name="cd_search">Search games or teams</string>
+    <string name="cd_refresh">Refresh scores</string>
+    <string name="cd_settings">Settings and notifications</string>
+    <string name="cd_back">Back</string>
+    <string name="cd_favorite">Follow match</string>
+    <string name="cd_alert_toggle">Toggle live alerts</string>
+    <string name="cd_share_match">Share match score</string>
+    <string name="cd_open_official">Open official broadcast</string>
+    <string name="cd_hero_stadium">Night stadium background</string>
+    <string name="cd_stream_backdrop">Live sports studio backdrop</string>
+    <string name="cd_empty_alerts">No alert logs illustration</string>
+    <string name="cd_news_thumbnail">News thumbnail</string>
+    <string name="cd_team_logo">Team logo</string>
+</resources>

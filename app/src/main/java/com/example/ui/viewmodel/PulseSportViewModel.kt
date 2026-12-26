@@ -1,0 +1,588 @@
+package com.example.ui.viewmodel
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.local.PulseSportDatabase
+import com.example.data.model.AlertSettings
+import com.example.data.model.AlertType
+import com.example.data.model.FollowedMatch
+import com.example.data.model.HighlightVideo
+import com.example.data.model.MatchDetail
+import com.example.data.model.MatchItem
+import com.example.data.model.MatchStatus
+import com.example.data.model.NewsArticle
+import com.example.data.model.NewsTranslation
+import com.example.data.model.NotificationRecord
+import com.example.data.model.ScoreAlertEvent
+import com.example.data.model.SportLeague
+import com.example.data.model.StandingGroup
+import com.example.data.remote.EspnApiService
+import com.example.data.repository.SportsRepository
+import com.example.notifications.LiveNotificationHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+
+data class ScoreboardUiState(
+    val matches: List<MatchItem> = emptyList(),
+    val selectedLeague: SportLeague = SportLeague.ALL,
+    val selectedDateOffset: Int = 0, // -1 yesterday, 0 today, +1 tomorrow
+    val showFollowedOnly: Boolean = false,
+    val searchQuery: String = "",
+    val isRefreshing: Boolean = false,
+    val isInitialLoading: Boolean = true,
+    val lastUpdatedLabel: String = "同步中…",
+    val errorMessage: String? = null
+)
+
+data class MatchDetailUiState(
+    val isLoading: Boolean = false,
+    val detail: MatchDetail? = null,
+    val errorMessage: String? = null
+)
+
+data class StandingsNewsUiState(
+    val selectedStandingsLeague: SportLeague = SportLeague.NBA,
+    val selectedNewsLeague: SportLeague = SportLeague.ALL,
+    val standings: List<StandingGroup> = emptyList(),
+    val news: List<NewsArticle> = emptyList(),
+    val videos: List<HighlightVideo> = emptyList(),
+    val isLoadingStandings: Boolean = false,
+    val isLoadingNews: Boolean = false,
+    val errorMessage: String? = null
+)
+
+class PulseSportViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val db = PulseSportDatabase.getInstance(application)
+    private val api = EspnApiService.create()
+    private val repository = SportsRepository(api, db)
+
+    private val _scoreboardState = MutableStateFlow(ScoreboardUiState())
+    val scoreboardState: StateFlow<ScoreboardUiState> = _scoreboardState.asStateFlow()
+
+    private val _detailState = MutableStateFlow(MatchDetailUiState())
+    val detailState: StateFlow<MatchDetailUiState> = _detailState.asStateFlow()
+
+    private val _standingsNewsState = MutableStateFlow(StandingsNewsUiState())
+    val standingsNewsState: StateFlow<StandingsNewsUiState> = _standingsNewsState.asStateFlow()
+
+    private val _activeVideo = MutableStateFlow<HighlightVideo?>(null)
+    val activeVideo: StateFlow<HighlightVideo?> = _activeVideo.asStateFlow()
+
+    private val _newsTranslations = MutableStateFlow<Map<String, NewsTranslation>>(emptyMap())
+    val newsTranslations: StateFlow<Map<String, NewsTranslation>> = _newsTranslations.asStateFlow()
+
+    private val _translatingArticleIds = MutableStateFlow<Set<String>>(emptySet())
+    val translatingArticleIds: StateFlow<Set<String>> = _translatingArticleIds.asStateFlow()
+
+    private val _isTranslatingFeed = MutableStateFlow(false)
+    val isTranslatingFeed: StateFlow<Boolean> = _isTranslatingFeed.asStateFlow()
+
+    private val _snackbarMessage = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val snackbarMessage: SharedFlow<String> = _snackbarMessage.asSharedFlow()
+
+    private val _notificationPermissionGranted = MutableStateFlow(
+        LiveNotificationHelper.hasPermission(application)
+    )
+    val notificationPermissionGranted: StateFlow<Boolean> = _notificationPermissionGranted.asStateFlow()
+
+    val followedMatches: StateFlow<List<FollowedMatch>> = repository.followedMatchesFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val notificationLogs: StateFlow<List<NotificationRecord>> = repository.notificationLogsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val unreadAlertCount: StateFlow<Int> = repository.unreadCountFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    val settings: StateFlow<AlertSettings> = repository.settingsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AlertSettings())
+
+    private var pollingJob: Job? = null
+    private var scoreRefreshJob: Job? = null
+    private var detailLoadJob: Job? = null
+    private var standingsLoadJob: Job? = null
+    private var newsLoadJob: Job? = null
+    private var isForeground: Boolean = true
+    private var lastFetchMillis: Long = 0L
+    private var notificationCounter = 1001
+    private var didPrefetchSecondaryTabs = false
+
+    private val timeFormatter = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+    }
+    private val ymdFormatter = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("yyyyMMdd", Locale.US)
+    }
+
+    init {
+        // Hydrate immediately from Room cache so UI renders instantaneously
+        viewModelScope.launch {
+            repository.cachedMatchesFlow.collect { cached ->
+                if (cached.isNotEmpty() && _scoreboardState.value.selectedDateOffset == 0) {
+                    _scoreboardState.update { state ->
+                        if (state.matches.isEmpty()) {
+                            state.copy(matches = cached, isInitialLoading = false)
+                        } else {
+                            state
+                        }
+                    }
+                }
+            }
+        }
+        // Defer non-critical init work off the first rendered frame to prevent SurfaceSyncGroup stalls
+        viewModelScope.launch(Dispatchers.IO) {
+            LiveNotificationHelper.ensureChannels(application)
+        }
+        viewModelScope.launch {
+            delay(80)
+            refreshScores(isManual = false)
+        }
+        // Restart polling immediately whenever autoPollSeconds changes
+        viewModelScope.launch {
+            settings.map { it.autoPollSeconds }.distinctUntilChanged().collect {
+                startPolling()
+            }
+        }
+    }
+
+    fun setForeground(foreground: Boolean) {
+        val returning = !isForeground && foreground
+        isForeground = foreground
+        if (foreground) {
+            startPolling()
+            val staleMs = (System.currentTimeMillis() - lastFetchMillis)
+            if (returning && staleMs > 20_000L && _scoreboardState.value.selectedDateOffset == 0) {
+                refreshScores(isManual = false, silent = true)
+            }
+        } else {
+            pollingJob?.cancel()
+            pollingJob = null
+        }
+    }
+
+    private var consecutiveFailures: Int = 0
+
+    fun startPolling() {
+        pollingJob?.cancel()
+        if (!isForeground) return
+        pollingJob = viewModelScope.launch {
+            while (isActive && isForeground) {
+                val baseSec = settings.value.autoPollSeconds.coerceIn(10, 120)
+                val hasLive = _scoreboardState.value.matches.any { it.status == MatchStatus.LIVE }
+                val effectiveBase = if (hasLive) baseSec else maxOf(baseSec, 45)
+                val backoffFactor = 1 shl consecutiveFailures.coerceAtMost(2) // 1x, 2x, 4x
+                val nextDelaySec = (effectiveBase * backoffFactor).coerceAtMost(120)
+                delay(nextDelaySec * 1000L)
+                if (isForeground && _scoreboardState.value.selectedDateOffset == 0) {
+                    refreshScores(isManual = false, silent = true, forceRefresh = false)
+                }
+            }
+        }
+    }
+
+    fun refreshPermissionStatus() {
+        _notificationPermissionGranted.value = LiveNotificationHelper.hasPermission(getApplication())
+    }
+
+    fun selectLeagueFilter(league: SportLeague) {
+        _scoreboardState.update { it.copy(selectedLeague = league) }
+    }
+
+    fun toggleFollowedOnly() {
+        _scoreboardState.update { it.copy(showFollowedOnly = !it.showFollowedOnly) }
+    }
+
+    fun selectDateOffset(offset: Int) {
+        if (_scoreboardState.value.selectedDateOffset == offset) return
+        val cachedForDate = repository.getCachedScoreboardForDate(dateOffsetToParam(offset))
+        _scoreboardState.update {
+            it.copy(
+                selectedDateOffset = offset,
+                matches = cachedForDate ?: it.matches,
+                isInitialLoading = cachedForDate == null
+            )
+        }
+        refreshScores(isManual = true, forceRefresh = false)
+    }
+
+    fun updateSearchQuery(query: String) {
+        _scoreboardState.update { it.copy(searchQuery = query) }
+    }
+
+    fun refreshScores(
+        isManual: Boolean = true,
+        silent: Boolean = false,
+        forceRefresh: Boolean = isManual
+    ) {
+        scoreRefreshJob?.cancel()
+        val requestedOffset = _scoreboardState.value.selectedDateOffset
+        scoreRefreshJob = viewModelScope.launch {
+            if (!silent) {
+                _scoreboardState.update { it.copy(isRefreshing = true, errorMessage = null) }
+            }
+            val dateParam = dateOffsetToParam(requestedOffset)
+            repository.refreshScoreboard(dateParam, forceRefresh = forceRefresh)
+                .onSuccess { (matches, alerts) ->
+                    // Ignore stale response if user switched dates while request was in flight
+                    if (_scoreboardState.value.selectedDateOffset != requestedOffset) return@onSuccess
+                    consecutiveFailures = 0
+                    lastFetchMillis = System.currentTimeMillis()
+                    val timeStr = timeFormatter.get()!!.format(lastFetchMillis)
+                    _scoreboardState.update { state ->
+                        state.copy(
+                            matches = matches,
+                            isRefreshing = false,
+                            isInitialLoading = false,
+                            lastUpdatedLabel = "更新於 $timeStr",
+                            errorMessage = null
+                        )
+                    }
+                    // Warm secondary tabs only after the first scoreboard completes so startup never contends
+                    if (!didPrefetchSecondaryTabs) {
+                        didPrefetchSecondaryTabs = true
+                        viewModelScope.launch {
+                            delay(250)
+                            ensureStandingsLoaded()
+                            ensureNewsLoaded()
+                        }
+                    }
+                    // Deliver real push notifications for detected live score diffs
+                    if (alerts.isNotEmpty()) {
+                        alerts.forEach { alert ->
+                            val logId = repository.logNotification(alert)
+                            LiveNotificationHelper.postScoreNotification(
+                                getApplication(),
+                                alert,
+                                notificationCounter++
+                            )
+                            if (logId > 0) {
+                                _snackbarMessage.tryEmit("${alert.title}：${alert.body}")
+                            }
+                        }
+                    } else if (isManual && forceRefresh) {
+                        _snackbarMessage.tryEmit("比分已同步（共 ${matches.size} 場賽事）")
+                    }
+                }
+                .onFailure {
+                    consecutiveFailures = (consecutiveFailures + 1).coerceAtMost(4)
+                    _scoreboardState.update { state ->
+                        state.copy(
+                            isRefreshing = false,
+                            isInitialLoading = false,
+                            errorMessage = if (state.matches.isEmpty()) "目前無法連線至賽事伺服器，請檢查網路狀態。" else null
+                        )
+                    }
+                    if (isManual) {
+                        _snackbarMessage.tryEmit("連線不穩，目前顯示快取比分")
+                    }
+                }
+        }
+    }
+
+    fun openMatchDetail(matchId: String) {
+        detailLoadJob?.cancel()
+        val inMemory = _scoreboardState.value.matches.firstOrNull { it.id == matchId }
+        if (inMemory != null) {
+            loadDetailForMatch(inMemory)
+            return
+        }
+        _detailState.value = MatchDetailUiState(isLoading = true)
+        detailLoadJob = viewModelScope.launch {
+            val fromCache = repository.cachedMatchesFlow.first().firstOrNull { it.id == matchId }
+            if (fromCache != null) {
+                loadDetailForMatch(fromCache)
+            } else {
+                _detailState.value = MatchDetailUiState(errorMessage = "找不到該場賽事資料")
+            }
+        }
+    }
+
+    private fun loadDetailForMatch(target: MatchItem) {
+        _detailState.value = MatchDetailUiState(
+            isLoading = true,
+            detail = MatchDetail(
+                match = target,
+                plays = emptyList(),
+                stats = emptyList(),
+                leaders = emptyList(),
+                videos = emptyList(),
+                winProbHome = emptyList(),
+                attendance = null
+            )
+        )
+        detailLoadJob?.cancel()
+        detailLoadJob = viewModelScope.launch {
+            repository.fetchMatchDetail(target)
+                .onSuccess { detail ->
+                    _detailState.value = MatchDetailUiState(isLoading = false, detail = detail)
+                }
+                .onFailure {
+                    _detailState.value = MatchDetailUiState(
+                        isLoading = false,
+                        detail = _detailState.value.detail,
+                        errorMessage = "暫無法載入詳細戰報，仍可查看即時比分"
+                    )
+                }
+        }
+    }
+
+    fun playHighlightVideo(video: HighlightVideo) {
+        _activeVideo.value = video
+    }
+
+    fun clearActiveVideo() {
+        _activeVideo.value = null
+    }
+
+    fun ensureStandingsLoaded() {
+        val s = _standingsNewsState.value
+        if (s.standings.isEmpty() && !s.isLoadingStandings) {
+            loadStandings(s.selectedStandingsLeague, forceRefresh = false)
+        }
+    }
+
+    fun ensureNewsLoaded() {
+        val s = _standingsNewsState.value
+        if (s.news.isEmpty() && s.videos.isEmpty() && !s.isLoadingNews) {
+            loadNews(s.selectedNewsLeague, forceRefresh = false)
+        }
+    }
+
+    fun refreshStandingsAndNews() {
+        loadStandings(_standingsNewsState.value.selectedStandingsLeague, forceRefresh = true)
+        loadNews(_standingsNewsState.value.selectedNewsLeague, forceRefresh = true)
+    }
+
+    fun loadStandings(league: SportLeague, forceRefresh: Boolean = false) {
+        val effective = if (!league.supportsStandings) SportLeague.NBA else league
+        _standingsNewsState.update {
+            it.copy(
+                selectedStandingsLeague = effective,
+                isLoadingStandings = true,
+                errorMessage = null
+            )
+        }
+        standingsLoadJob?.cancel()
+        standingsLoadJob = viewModelScope.launch {
+            repository.fetchStandings(effective, forceRefresh = forceRefresh)
+                .onSuccess { groups ->
+                    if (_standingsNewsState.value.selectedStandingsLeague != effective) return@onSuccess
+                    _standingsNewsState.update {
+                        it.copy(standings = groups, isLoadingStandings = false)
+                    }
+                }
+                .onFailure {
+                    if (_standingsNewsState.value.selectedStandingsLeague != effective) return@onFailure
+                    _standingsNewsState.update {
+                        it.copy(isLoadingStandings = false, errorMessage = "無法載入戰績排行")
+                    }
+                }
+        }
+    }
+
+    fun loadNews(league: SportLeague, forceRefresh: Boolean = false) {
+        _standingsNewsState.update {
+            it.copy(
+                selectedNewsLeague = league,
+                isLoadingNews = true
+            )
+        }
+        newsLoadJob?.cancel()
+        newsLoadJob = viewModelScope.launch {
+            repository.fetchNewsAndVideos(league, forceRefresh = forceRefresh)
+                .onSuccess { (articles, vids) ->
+                    if (_standingsNewsState.value.selectedNewsLeague != league) return@onSuccess
+                    _standingsNewsState.update {
+                        it.copy(
+                            news = articles,
+                            videos = vids,
+                            isLoadingNews = false
+                        )
+                    }
+                }
+                .onFailure {
+                    if (_standingsNewsState.value.selectedNewsLeague != league) return@onFailure
+                    _standingsNewsState.update { it.copy(isLoadingNews = false) }
+                }
+        }
+    }
+
+    fun translateNewsArticle(
+        article: NewsArticle,
+        targetLangCode: String,
+        onErrorMessage: String? = null
+    ) {
+        val key = "${article.id}:$targetLangCode"
+        if (_newsTranslations.value.containsKey(key) || key in _translatingArticleIds.value) return
+        viewModelScope.launch {
+            _translatingArticleIds.update { it + key }
+            repository.translateArticleViaGoogle(article, targetLangCode)
+                .onSuccess { translation ->
+                    _newsTranslations.update { it + (key to translation) }
+                }
+                .onFailure {
+                    if (!onErrorMessage.isNullOrBlank()) {
+                        _snackbarMessage.tryEmit(onErrorMessage)
+                    }
+                }
+            _translatingArticleIds.update { it - key }
+        }
+    }
+
+    fun translateNewsFeed(
+        articles: List<NewsArticle>,
+        targetLangCode: String,
+        onErrorMessage: String? = null
+    ) {
+        if (articles.isEmpty() || _isTranslatingFeed.value) return
+        viewModelScope.launch {
+            _isTranslatingFeed.value = true
+            val gate = Semaphore(4)
+            var anyFailed = false
+            val targets = articles.take(15)
+            targets.map { article ->
+                async {
+                    val key = "${article.id}:$targetLangCode"
+                    if (_newsTranslations.value.containsKey(key)) return@async
+                    gate.withPermit {
+                        _translatingArticleIds.update { it + key }
+                        repository.translateArticleViaGoogle(article, targetLangCode)
+                            .onSuccess { translation ->
+                                _newsTranslations.update { it + (key to translation) }
+                            }
+                            .onFailure {
+                                anyFailed = true
+                            }
+                        _translatingArticleIds.update { it - key }
+                    }
+                }
+            }.awaitAll()
+            _isTranslatingFeed.value = false
+            if (anyFailed && _newsTranslations.value.keys.none { it.endsWith(":$targetLangCode") } && !onErrorMessage.isNullOrBlank()) {
+                _snackbarMessage.tryEmit(onErrorMessage)
+            }
+        }
+    }
+
+    fun toggleFollowMatch(match: MatchItem) {
+        val currentlyFollowed = followedMatches.value.any { it.matchId == match.id }
+        viewModelScope.launch {
+            repository.toggleFollowMatch(match, currentlyFollowed)
+            _snackbarMessage.tryEmit(
+                if (currentlyFollowed) "已取消關注 ${match.awayTeam.shortName} vs ${match.homeTeam.shortName}"
+                else "已開啟即時推播：${match.awayTeam.shortName} vs ${match.homeTeam.shortName}"
+            )
+        }
+    }
+
+    fun updateMatchAlertOption(
+        match: FollowedMatch,
+        scoring: Boolean = match.alertScoring,
+        kickoff: Boolean = match.alertKickoff,
+        final: Boolean = match.alertFinal
+    ) {
+        viewModelScope.launch {
+            repository.updateFollowedAlertOptions(match.matchId, scoring, kickoff, final)
+        }
+    }
+
+    fun unfollowMatch(matchId: String) {
+        viewModelScope.launch {
+            repository.unfollowMatch(matchId)
+        }
+    }
+
+    fun updateSettings(transform: (AlertSettings) -> AlertSettings) {
+        viewModelScope.launch {
+            repository.updateSettings(transform(settings.value))
+        }
+    }
+
+    fun markNotificationRead(id: Long) {
+        viewModelScope.launch {
+            repository.markNotificationRead(id)
+        }
+    }
+
+    fun markAllNotificationsRead() {
+        viewModelScope.launch {
+            repository.markAllNotificationsRead()
+        }
+    }
+
+    fun clearNotifications() {
+        viewModelScope.launch {
+            repository.clearNotificationLogs()
+        }
+    }
+
+    fun sendTestPushNotification() {
+        viewModelScope.launch {
+            refreshPermissionStatus()
+            val sampleMatch = _scoreboardState.value.matches.firstOrNull { it.status == MatchStatus.LIVE }
+                ?: _scoreboardState.value.matches.firstOrNull()
+                ?: run {
+                    _snackbarMessage.tryEmit("目前尚無賽事資料可供測試，請稍候再試")
+                    return@launch
+                }
+
+            val event = ScoreAlertEvent(
+                match = sampleMatch,
+                title = "極速賽事即時推播 • ${sampleMatch.league.shortName}",
+                body = "${sampleMatch.awayTeam.shortName} ${sampleMatch.awayTeam.scoreText} : ${sampleMatch.homeTeam.scoreText} ${sampleMatch.homeTeam.shortName} • ${sampleMatch.statusDetail}",
+                type = AlertType.TEST
+            )
+            repository.logNotification(event)
+            val posted = LiveNotificationHelper.postScoreNotification(
+                getApplication(),
+                event,
+                notificationCounter++
+            )
+            if (posted) {
+                _snackbarMessage.tryEmit("已發送系統即時推播，請查看通知欄！")
+            } else {
+                _snackbarMessage.tryEmit("已記錄至推播歷史；請先允許系統通知權限")
+            }
+        }
+    }
+
+    private fun dateOffsetToParam(offset: Int): String? {
+        if (offset == 0) return null
+        val cal = Calendar.getInstance()
+        cal.add(Calendar.DAY_OF_YEAR, offset)
+        return ymdFormatter.get()!!.format(cal.time)
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        pollingJob?.cancel()
+        scoreRefreshJob?.cancel()
+        detailLoadJob?.cancel()
+        standingsLoadJob?.cancel()
+        newsLoadJob?.cancel()
+    }
+}

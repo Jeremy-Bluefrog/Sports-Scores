@@ -1,0 +1,30 @@
+<resources>
+    <string name="app_name">PulseSport</string>
+    <string name="nav_scores">Marcadores</string>
+    <string name="nav_standings">Tabla</string>
+    <string name="nav_news">Noticias</string>
+    <string name="nav_alerts">Ajustes</string>
+
+    <string name="channel_scores_name">Marcadores en vivo</string>
+    <string name="channel_scores_desc">Sigue puntos, cambios de líder y resultados finales</string>
+    <string name="channel_reminders_name">Recordatorios de inicio</string>
+    <string name="channel_reminders_desc">Recibe avisos antes de los partidos que sigues</string>
+
+    <string name="status_live">LIVE</string>
+    <string name="status_upcoming">Próximo</string>
+    <string name="status_final">Final</string>
+
+    <string name="cd_search">Buscar partidos o equipos</string>
+    <string name="cd_refresh">Actualizar marcadores</string>
+    <string name="cd_settings">Ajustes y notificaciones</string>
+    <string name="cd_back">Atrás</string>
+    <string name="cd_favorite">Seguir partido</string>
+    <string name="cd_alert_toggle">Cambiar alertas en vivo</string>
+    <string name="cd_share_match">Compartir marcador</string>
+    <string name="cd_open_official">Abrir transmisión oficial</string>
+    <string name="cd_hero_stadium">Fondo de estadio nocturno</string>
+    <string name="cd_stream_backdrop">Fondo de estudio deportivo</string>
+    <string name="cd_empty_alerts">Sin notificaciones</string>
+    <string name="cd_news_thumbnail">Miniatura de noticia</string>
+    <string name="cd_team_logo">Escudo del equipo</string>
+</resources>

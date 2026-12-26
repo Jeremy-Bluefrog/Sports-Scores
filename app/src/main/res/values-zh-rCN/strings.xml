@@ -1,0 +1,30 @@
+<resources>
+    <string name="app_name">极速赛事</string>
+    <string name="nav_scores">比分</string>
+    <string name="nav_standings">战绩</string>
+    <string name="nav_news">快讯</string>
+    <string name="nav_alerts">设置</string>
+
+    <string name="channel_scores_name">实时比分与进球快报</string>
+    <string name="channel_scores_desc">追踪赛事得分、进球、反超与终场比分</string>
+    <string name="channel_reminders_name">开赛提醒</string>
+    <string name="channel_reminders_desc">在您关注的赛事开始前发送提醒通知</string>
+
+    <string name="status_live">LIVE</string>
+    <string name="status_upcoming">未开赛</string>
+    <string name="status_final">已结束</string>
+
+    <string name="cd_search">搜索赛事或球队</string>
+    <string name="cd_refresh">刷新比分</string>
+    <string name="cd_settings">设置与通知</string>
+    <string name="cd_back">返回上一页</string>
+    <string name="cd_favorite">加入关注</string>
+    <string name="cd_alert_toggle">切换实时推送</string>
+    <string name="cd_share_match">分享赛事比分</string>
+    <string name="cd_open_official">打开官方直播</string>
+    <string name="cd_hero_stadium">夜间体育场背景</string>
+    <string name="cd_stream_backdrop">赛事直播演播室背景</string>
+    <string name="cd_empty_alerts">暂无推送通知插图</string>
+    <string name="cd_news_thumbnail">新闻缩略图</string>
+    <string name="cd_team_logo">球队标志</string>
+</resources>

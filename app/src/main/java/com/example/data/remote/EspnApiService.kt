@@ -1,0 +1,76 @@
+package com.example.data.remote
+
+import okhttp3.OkHttpClient
+import okhttp3.ResponseBody
+import retrofit2.Retrofit
+import retrofit2.http.GET
+import retrofit2.http.Path
+import retrofit2.http.Query
+import retrofit2.http.Url
+import java.util.concurrent.TimeUnit
+
+interface EspnApiService {
+
+    @GET("apis/site/v2/sports/{sport}/{league}/scoreboard")
+    suspend fun getScoreboard(
+        @Path("sport") sport: String,
+        @Path("league") league: String,
+        @Query("dates") dates: String? = null,
+        @Query("limit") limit: Int? = null
+    ): ResponseBody
+
+    @GET("apis/site/v2/sports/{sport}/{league}/summary")
+    suspend fun getMatchSummary(
+        @Path("sport") sport: String,
+        @Path("league") league: String,
+        @Query("event") eventId: String
+    ): ResponseBody
+
+    @GET("apis/v2/sports/{sport}/{league}/standings")
+    suspend fun getStandings(
+        @Path("sport") sport: String,
+        @Path("league") league: String
+    ): ResponseBody
+
+    @GET("apis/site/v2/sports/{sport}/{league}/news")
+    suspend fun getNews(
+        @Path("sport") sport: String,
+        @Path("league") league: String,
+        @Query("limit") limit: Int = 18
+    ): ResponseBody
+
+    @GET
+    suspend fun fetchRawUrl(@Url url: String): ResponseBody
+
+    companion object {
+        private const val BASE_URL = "https://site.api.espn.com/"
+
+        fun create(): EspnApiService {
+            val dispatcher = okhttp3.Dispatcher().apply {
+                maxRequests = 16
+                maxRequestsPerHost = 6
+            }
+            val connectionPool = okhttp3.ConnectionPool(8, 5, TimeUnit.MINUTES)
+            val client = OkHttpClient.Builder()
+                .dispatcher(dispatcher)
+                .connectionPool(connectionPool)
+                .retryOnConnectionFailure(true)
+                .connectTimeout(10, TimeUnit.SECONDS)
+                .readTimeout(14, TimeUnit.SECONDS)
+                .addInterceptor { chain ->
+                    val req = chain.request().newBuilder()
+                        .header("User-Agent", "PulseSport/1.0 (Android)")
+                        .header("Accept", "application/json, application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8")
+                        .build()
+                    chain.proceed(req)
+                }
+                .build()
+
+            return Retrofit.Builder()
+                .baseUrl(BASE_URL)
+                .client(client)
+                .build()
+                .create(EspnApiService::class.java)
+        }
+    }
+}

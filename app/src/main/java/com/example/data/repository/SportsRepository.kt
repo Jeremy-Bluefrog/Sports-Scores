@@ -1,0 +1,717 @@
+package com.example.data.repository
+
+import android.net.Uri
+import com.example.data.local.AlertSettingsEntity
+import com.example.data.local.CachedMatchEntity
+import com.example.data.local.FollowedMatchEntity
+import com.example.data.local.NotificationLogEntity
+import com.example.data.local.PulseSportDatabase
+import com.example.data.model.AlertSettings
+import com.example.data.model.AlertType
+import com.example.data.model.FollowedMatch
+import com.example.data.model.HighlightVideo
+import com.example.data.model.MatchDetail
+import com.example.data.model.MatchItem
+import com.example.data.model.MatchStatus
+import com.example.data.model.NewsArticle
+import com.example.data.model.NewsTranslation
+import com.example.data.model.NotificationRecord
+import com.example.data.model.ScoreAlertEvent
+import com.example.data.model.SportCategory
+import com.example.data.model.SportLeague
+import com.example.data.model.StandingGroup
+import com.example.data.model.TeamInfo
+import com.example.data.remote.EspnApiService
+import com.example.data.remote.EspnParser
+import com.example.data.remote.SwimmingRssParser
+import org.json.JSONArray
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+
+class SportsRepository(
+    private val api: EspnApiService,
+    private val db: PulseSportDatabase
+) {
+    private data class CacheEntry<T>(val data: T, val expiresAtMillis: Long) {
+        fun isFresh(now: Long = System.currentTimeMillis()): Boolean = now < expiresAtMillis
+    }
+
+    private val previousSnapshots = ConcurrentHashMap<String, MatchItem>()
+    private val upcomingFallbackCache = ConcurrentHashMap<String, CacheEntry<List<MatchItem>>>()
+    private val scoreboardDateCache = ConcurrentHashMap<String, CacheEntry<List<MatchItem>>>()
+    private val standingsCache = ConcurrentHashMap<String, CacheEntry<List<StandingGroup>>>()
+    private val newsCache = ConcurrentHashMap<String, CacheEntry<Pair<List<NewsArticle>, List<HighlightVideo>>>>()
+    private val detailCache = ConcurrentHashMap<String, CacheEntry<MatchDetail>>()
+    private val translationCache = ConcurrentHashMap<String, NewsTranslation>()
+
+    private val ymdFormatter = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("yyyyMMdd", Locale.US)
+    }
+
+    fun getCachedScoreboardForDate(dateParam: String?): List<MatchItem>? {
+        val key = dateParam ?: return null
+        return scoreboardDateCache[key]?.data
+    }
+
+    val cachedMatchesFlow: Flow<List<MatchItem>> =
+        db.matchCacheDao().observeAll().map { list -> list.map { it.toDomain() } }
+
+    val followedMatchesFlow: Flow<List<FollowedMatch>> =
+        db.followedMatchDao().observeAll().map { list ->
+            list.map {
+                FollowedMatch(
+                    matchId = it.matchId,
+                    leagueId = it.leagueId,
+                    title = it.title,
+                    alertScoring = it.alertScoring,
+                    alertKickoff = it.alertKickoff,
+                    alertFinal = it.alertFinal,
+                    createdAt = it.createdAt
+                )
+            }
+        }
+
+    val notificationLogsFlow: Flow<List<NotificationRecord>> =
+        db.notificationLogDao().observeAll().map { list ->
+            list.map {
+                NotificationRecord(
+                    id = it.id,
+                    matchId = it.matchId,
+                    leagueId = it.leagueId,
+                    title = it.title,
+                    body = it.body,
+                    type = runCatching { AlertType.valueOf(it.type) }.getOrDefault(AlertType.SCORE),
+                    timestamp = it.timestamp,
+                    isRead = it.isRead
+                )
+            }
+        }
+
+    val unreadCountFlow: Flow<Int> = db.notificationLogDao().observeUnreadCount()
+
+    val settingsFlow: Flow<AlertSettings> = db.alertSettingsDao().observe().map { entity ->
+        entity?.let {
+            AlertSettings(
+                notificationsEnabled = it.notificationsEnabled,
+                scoreAlerts = it.scoreAlerts,
+                leadChangeAlerts = it.leadChangeAlerts,
+                kickoffReminders = it.kickoffReminders,
+                finalScoreAlerts = it.finalScoreAlerts,
+                vibrationEnabled = it.vibrationEnabled,
+                autoPollSeconds = it.autoPollSeconds,
+                darkTheme = it.darkTheme,
+                dynamicColor = it.dynamicColor,
+                languageCode = it.languageCode
+            )
+        } ?: AlertSettings()
+    }
+
+    suspend fun refreshScoreboard(
+        dateParam: String? = null,
+        forceRefresh: Boolean = false
+    ): Result<Pair<List<MatchItem>, List<ScoreAlertEvent>>> =
+        withContext(Dispatchers.IO) {
+            try {
+                val isToday = dateParam == null
+                val now = System.currentTimeMillis()
+                if (!isToday && !forceRefresh && dateParam != null) {
+                    val cached = scoreboardDateCache[dateParam]
+                    if (cached != null && cached.isFresh(now)) {
+                        return@withContext Result.success(cached.data to emptyList())
+                    }
+                }
+
+                val upcomingWindow = if (isToday) buildUpcomingDateRange(daysAhead = 7) else null
+                var succeededLeagues = 0
+                val fetchedPerLeague = coroutineScope {
+                    SportLeague.scoreboardLeagues.map { league ->
+                        async {
+                            try {
+                                val raw = api.getScoreboard(league.sportPath, league.leaguePath, dateParam).use { it.string() }
+                                var parsed = EspnParser.parseScoreboard(raw, league)
+                                // On default view, if a league has no events today (e.g. EPL mid-week, NFL, UFC, F1),
+                                // fetch its real upcoming 7-day schedule from ESPN so non-basketball sports stay visible.
+                                // Water Polo returns HTTP 400 for date ranges, so skip the range fallback for AQUATICS.
+                                if (isToday && parsed.isEmpty() && upcomingWindow != null && league.category != SportCategory.AQUATICS) {
+                                    val cachedUpcoming = upcomingFallbackCache[league.id]
+                                    if (!forceRefresh && cachedUpcoming != null && cachedUpcoming.isFresh(now)) {
+                                        parsed = cachedUpcoming.data
+                                    } else {
+                                        val upcomingRaw = try {
+                                            api.getScoreboard(
+                                                sport = league.sportPath,
+                                                league = league.leaguePath,
+                                                dates = upcomingWindow,
+                                                limit = 12
+                                            ).use { it.string() }
+                                        } catch (e: CancellationException) {
+                                            throw e
+                                        } catch (_: Exception) {
+                                            null
+                                        }
+                                        if (!upcomingRaw.isNullOrBlank()) {
+                                            parsed = EspnParser.parseScoreboard(upcomingRaw, league)
+                                                .sortedWith(compareBy<MatchItem>({ statusRank(it.status) }, { it.startTimeMillis }))
+                                                .take(6)
+                                            upcomingFallbackCache[league.id] = CacheEntry(parsed, now + UPCOMING_FALLBACK_TTL_MS)
+                                        } else {
+                                            upcomingFallbackCache[league.id] = CacheEntry(emptyList(), now + EMPTY_UPCOMING_TTL_MS)
+                                        }
+                                    }
+                                }
+                                league to parsed
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                league to null
+                            }
+                        }
+                    }.awaitAll()
+                }
+                val resultsMap = LinkedHashMap<String, MatchItem>()
+                for ((_, list) in fetchedPerLeague) {
+                    if (list != null) {
+                        succeededLeagues++
+                        list.forEach { resultsMap[it.id] = it }
+                    }
+                }
+                val results = resultsMap.values.toList()
+
+                if (succeededLeagues == 0) {
+                    val cached = if (isToday) {
+                        db.matchCacheDao().observeAll().first().map { it.toDomain() }
+                    } else {
+                        dateParam?.let { scoreboardDateCache[it]?.data }.orEmpty()
+                    }
+                    return@withContext if (cached.isNotEmpty()) {
+                        Result.success(cached to emptyList())
+                    } else {
+                        Result.failure(IllegalStateException("無法連線至賽事伺服器"))
+                    }
+                }
+
+                val alerts = if (isToday && results.isNotEmpty()) {
+                    val nowTs = System.currentTimeMillis()
+                    val emitted = detectAlerts(results)
+                    // Merge rather than clear so transient single-league failures never drop alert baselines
+                    results.forEach { previousSnapshots[it.id] = it }
+                    val shouldPrune = nowTs - lastPruneMillis >= PRUNE_INTERVAL_MS
+                    val cacheCutoff = if (shouldPrune) nowTs - 48L * 3600L * 1000L else null
+                    db.matchCacheDao().upsertAndPrune(results.map { it.toEntity() }, cacheCutoff)
+                    if (shouldPrune) {
+                        lastPruneMillis = nowTs
+                        val snapCutoff = nowTs - 48L * 3600L * 1000L
+                        previousSnapshots.entries.removeIf { it.value.updatedAtMillis < snapCutoff }
+                        val logCutoff = nowTs - 30L * 24L * 3600L * 1000L
+                        db.notificationLogDao().pruneOlderThan(logCutoff)
+                        db.notificationLogDao().pruneExcessKeepLatest(200)
+                        pruneExpiredMemoryCaches(nowTs)
+                    }
+                    emitted
+                } else {
+                    emptyList()
+                }
+
+                val sorted = results.sortedWith(
+                    compareBy<MatchItem>(
+                        { statusRank(it.status) },
+                        { it.startTimeMillis }
+                    )
+                )
+                if (!isToday && dateParam != null) {
+                    val todayKey = ymdFormatter.get()!!.format(Calendar.getInstance().time)
+                    val ttl = if (dateParam < todayKey) PAST_DATE_TTL_MS else FUTURE_DATE_TTL_MS
+                    scoreboardDateCache[dateParam] = CacheEntry(sorted, System.currentTimeMillis() + ttl)
+                }
+                Result.success(sorted to alerts)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+
+    private suspend fun detectAlerts(latest: List<MatchItem>): List<ScoreAlertEvent> {
+        if (previousSnapshots.isEmpty()) return emptyList()
+        val settings = settingsFlow.first()
+        if (!settings.notificationsEnabled) return emptyList()
+        val followedMap = followedMatchesFlow.first().associateBy { it.matchId }
+
+        val emitted = mutableListOf<ScoreAlertEvent>()
+        for (curr in latest) {
+            val prev = previousSnapshots[curr.id] ?: continue
+            val sub = followedMap[curr.id]
+            // Trigger for explicitly followed matches OR live dramatic scoring events when global alerts are on
+            val shouldTrack = sub != null
+
+            if (prev.status == MatchStatus.UPCOMING && curr.status == MatchStatus.LIVE) {
+                if (settings.kickoffReminders && shouldTrack && (sub?.alertKickoff != false)) {
+                    emitted.add(
+                        ScoreAlertEvent(
+                            match = curr,
+                            title = "${curr.league.shortName} 比賽開打！",
+                            body = "${curr.awayTeam.shortName} vs ${curr.homeTeam.shortName} 現已開賽",
+                            type = AlertType.KICKOFF
+                        )
+                    )
+                }
+            } else if (prev.status != MatchStatus.FINAL && curr.status == MatchStatus.FINAL) {
+                if (settings.finalScoreAlerts && shouldTrack && (sub?.alertFinal != false)) {
+                    emitted.add(
+                        ScoreAlertEvent(
+                            match = curr,
+                            title = "${curr.league.shortName} 終場比分",
+                            body = "${curr.awayTeam.shortName} ${curr.awayTeam.score} - ${curr.homeTeam.score} ${curr.homeTeam.shortName} (${curr.statusDetail})",
+                            type = AlertType.FINAL
+                        )
+                    )
+                }
+            } else if (curr.status == MatchStatus.LIVE && shouldTrack && (sub?.alertScoring != false)) {
+                val scoreChanged = curr.homeTeam.score != prev.homeTeam.score || curr.awayTeam.score != prev.awayTeam.score
+                if (scoreChanged && settings.scoreAlerts) {
+                    val prevDiff = prev.homeTeam.score - prev.awayTeam.score
+                    val currDiff = curr.homeTeam.score - curr.awayTeam.score
+                    val leadChanged = (prevDiff > 0 && currDiff < 0) || (prevDiff < 0 && currDiff > 0)
+                    val alertType = if (leadChanged && settings.leadChangeAlerts) AlertType.LEAD_CHANGE else AlertType.SCORE
+                    val scorer = if (curr.homeTeam.score > prev.homeTeam.score) curr.homeTeam.shortName else curr.awayTeam.shortName
+                    emitted.add(
+                        ScoreAlertEvent(
+                            match = curr,
+                            title = if (alertType == AlertType.LEAD_CHANGE) "逆轉超前！${curr.league.shortName}" else "$scorer 得分！${curr.league.shortName}",
+                            body = "${curr.awayTeam.shortName} ${curr.awayTeam.score} - ${curr.homeTeam.score} ${curr.homeTeam.shortName} • ${curr.statusDetail}",
+                            type = alertType
+                        )
+                    )
+                }
+            }
+        }
+        return emitted
+    }
+
+    suspend fun fetchMatchDetail(match: MatchItem, forceRefresh: Boolean = false): Result<MatchDetail> =
+        withContext(Dispatchers.IO) {
+            try {
+                val now = System.currentTimeMillis()
+                if (!forceRefresh) {
+                    val cached = detailCache[match.id]
+                    if (cached != null && cached.isFresh(now)) {
+                        return@withContext Result.success(cached.data.copy(match = match))
+                    }
+                }
+                val rawEventId = match.id.substringAfter('_')
+                val raw = api.getMatchSummary(match.league.sportPath, match.league.leaguePath, rawEventId).use { it.string() }
+                val detail = EspnParser.parseSummary(raw, match)
+                val ttl = when (match.status) {
+                    MatchStatus.LIVE -> DETAIL_LIVE_TTL_MS
+                    MatchStatus.UPCOMING -> DETAIL_UPCOMING_TTL_MS
+                    MatchStatus.FINAL -> DETAIL_FINAL_TTL_MS
+                }
+                detailCache[match.id] = CacheEntry(detail, now + ttl)
+                Result.success(detail)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+
+    suspend fun fetchStandings(league: SportLeague, forceRefresh: Boolean = false): Result<List<StandingGroup>> =
+        withContext(Dispatchers.IO) {
+            try {
+                val target = if (league == SportLeague.ALL) SportLeague.NBA else league
+                val now = System.currentTimeMillis()
+                if (!forceRefresh) {
+                    val cached = standingsCache[target.id]
+                    if (cached != null && cached.isFresh(now)) {
+                        return@withContext Result.success(cached.data)
+                    }
+                }
+                val raw = api.getStandings(target.sportPath, target.leaguePath).use { it.string() }
+                val parsed = EspnParser.parseStandings(raw, target)
+                if (parsed.isNotEmpty()) {
+                    standingsCache[target.id] = CacheEntry(parsed, now + STANDINGS_TTL_MS)
+                }
+                Result.success(parsed)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+
+    suspend fun fetchNewsAndVideos(
+        league: SportLeague,
+        forceRefresh: Boolean = false
+    ): Result<Pair<List<NewsArticle>, List<HighlightVideo>>> =
+        withContext(Dispatchers.IO) {
+            try {
+                val now = System.currentTimeMillis()
+                if (!forceRefresh) {
+                    val cached = newsCache[league.id]
+                    if (cached != null && cached.isFresh(now)) {
+                        return@withContext Result.success(cached.data)
+                    }
+                }
+
+                if (league == SportLeague.SWIMMING) {
+                    val swimLists = fetchSwimmingNews(maxPerFeed = 12)
+                    val articles = interleaveRoundRobin(swimLists).distinctBy { it.id }
+                    val pair = articles to emptyList<HighlightVideo>()
+                    if (articles.isNotEmpty()) {
+                        newsCache[league.id] = CacheEntry(pair, now + NEWS_TTL_MS)
+                    }
+                    return@withContext Result.success(pair)
+                }
+
+                val targetLeagues = if (league == SportLeague.ALL) {
+                    listOf(
+                        SportLeague.EPL,
+                        SportLeague.NBA,
+                        SportLeague.MLB,
+                        SportLeague.NFL,
+                        SportLeague.NHL,
+                        SportLeague.F1,
+                        SportLeague.UFC,
+                        SportLeague.ATP,
+                        SportLeague.PGA,
+                        SportLeague.NCAAW_VB,
+                        SportLeague.NRL
+                    )
+                } else {
+                    listOf(league)
+                }
+                val pairs = coroutineScope {
+                    val espnJobs = targetLeagues.map { lg ->
+                        async {
+                            try {
+                                val raw = api.getNews(lg.sportPath, lg.leaguePath, limit = if (league == SportLeague.ALL) 5 else 15).use { it.string() }
+                                EspnParser.parseNews(raw, lg)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                emptyList<NewsArticle>() to emptyList()
+                            }
+                        }
+                    }
+                    val swimJob = if (league == SportLeague.ALL) {
+                        async {
+                            val combined = interleaveRoundRobin(fetchSwimmingNews(maxPerFeed = 4))
+                            combined to emptyList<HighlightVideo>()
+                        }
+                    } else null
+                    val results = espnJobs.awaitAll().toMutableList()
+                    swimJob?.let { results.add(it.await()) }
+                    results
+                }
+                val articles = interleaveRoundRobin(pairs.map { it.first }).distinctBy { it.id }
+                val videos = interleaveRoundRobin(pairs.map { it.second }).distinctBy { it.id }
+                val pair = articles to videos
+                if (articles.isNotEmpty() || videos.isNotEmpty()) {
+                    newsCache[league.id] = CacheEntry(pair, now + NEWS_TTL_MS)
+                }
+                Result.success(pair)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+
+    private suspend fun fetchSwimmingNews(maxPerFeed: Int): List<List<NewsArticle>> = coroutineScope {
+        val feeds = listOf(
+            "swam" to SwimmingRssParser.SWIMSWAM_FEED_URL,
+            "swm" to SwimmingRssParser.SWIMMING_WORLD_FEED_URL
+        )
+        feeds.map { (tag, url) ->
+            async {
+                try {
+                    val xml = api.fetchRawUrl(url).use { it.string() }
+                    SwimmingRssParser.parse(xml, sourceTag = tag, maxItems = maxPerFeed)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    emptyList()
+                }
+            }
+        }.awaitAll()
+    }
+
+    private fun <T> interleaveRoundRobin(lists: List<List<T>>): List<T> {
+        val maxSize = lists.maxOfOrNull { it.size } ?: return emptyList()
+        val out = ArrayList<T>()
+        for (idx in 0 until maxSize) {
+            for (list in lists) {
+                if (idx < list.size) out.add(list[idx])
+            }
+        }
+        return out
+    }
+
+    private fun buildUpcomingDateRange(daysAhead: Int): String {
+        val fmt = ymdFormatter.get()!!
+        val cal = Calendar.getInstance()
+        val start = fmt.format(cal.time)
+        cal.add(Calendar.DAY_OF_YEAR, daysAhead)
+        val end = fmt.format(cal.time)
+        return "$start-$end"
+    }
+
+    @Volatile
+    private var lastPruneMillis: Long = 0L
+
+    private fun pruneExpiredMemoryCaches(now: Long) {
+        upcomingFallbackCache.entries.removeIf { !it.value.isFresh(now) }
+        scoreboardDateCache.entries.removeIf { !it.value.isFresh(now) }
+        standingsCache.entries.removeIf { !it.value.isFresh(now) }
+        newsCache.entries.removeIf { !it.value.isFresh(now) }
+        detailCache.entries.removeIf { !it.value.isFresh(now) }
+    }
+
+    companion object {
+        private const val PRUNE_INTERVAL_MS = 10L * 60L * 1000L
+        private const val UPCOMING_FALLBACK_TTL_MS = 10L * 60L * 1000L
+        private const val EMPTY_UPCOMING_TTL_MS = 5L * 60L * 1000L
+        private const val PAST_DATE_TTL_MS = 5L * 60L * 1000L
+        private const val FUTURE_DATE_TTL_MS = 60L * 1000L
+        private const val STANDINGS_TTL_MS = 5L * 60L * 1000L
+        private const val NEWS_TTL_MS = 2L * 60L * 1000L
+        private const val DETAIL_LIVE_TTL_MS = 20L * 1000L
+        private const val DETAIL_UPCOMING_TTL_MS = 2L * 60L * 1000L
+        private const val DETAIL_FINAL_TTL_MS = 10L * 60L * 1000L
+    }
+
+    suspend fun toggleFollowMatch(match: MatchItem, isCurrentlyFollowed: Boolean) {
+        if (isCurrentlyFollowed) {
+            db.followedMatchDao().deleteById(match.id)
+        } else {
+            db.followedMatchDao().upsert(
+                FollowedMatchEntity(
+                    matchId = match.id,
+                    leagueId = match.league.id,
+                    title = "${match.awayTeam.shortName} vs ${match.homeTeam.shortName}",
+                    alertScoring = true,
+                    alertKickoff = true,
+                    alertFinal = true,
+                    createdAt = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+
+    suspend fun updateFollowedAlertOptions(
+        matchId: String,
+        alertScoring: Boolean,
+        alertKickoff: Boolean,
+        alertFinal: Boolean
+    ) {
+        val current = db.followedMatchDao().getById(matchId) ?: return
+        db.followedMatchDao().upsert(
+            current.copy(
+                alertScoring = alertScoring,
+                alertKickoff = alertKickoff,
+                alertFinal = alertFinal
+            )
+        )
+    }
+
+    suspend fun unfollowMatch(matchId: String) {
+        db.followedMatchDao().deleteById(matchId)
+    }
+
+    suspend fun logNotification(event: ScoreAlertEvent): Long =
+        db.notificationLogDao().insert(
+            NotificationLogEntity(
+                matchId = event.match.id,
+                leagueId = event.match.league.id,
+                title = event.title,
+                body = event.body,
+                type = event.type.name,
+                timestamp = System.currentTimeMillis(),
+                isRead = false
+            )
+        )
+
+    suspend fun markNotificationRead(id: Long) = db.notificationLogDao().markRead(id)
+    suspend fun markAllNotificationsRead() = db.notificationLogDao().markAllRead()
+    suspend fun clearNotificationLogs() = db.notificationLogDao().clearAll()
+
+    suspend fun updateSettings(settings: AlertSettings) {
+        db.alertSettingsDao().upsert(
+            AlertSettingsEntity(
+                id = 1,
+                notificationsEnabled = settings.notificationsEnabled,
+                scoreAlerts = settings.scoreAlerts,
+                leadChangeAlerts = settings.leadChangeAlerts,
+                kickoffReminders = settings.kickoffReminders,
+                finalScoreAlerts = settings.finalScoreAlerts,
+                vibrationEnabled = settings.vibrationEnabled,
+                autoPollSeconds = settings.autoPollSeconds,
+                darkTheme = settings.darkTheme,
+                dynamicColor = settings.dynamicColor,
+                languageCode = settings.languageCode
+            )
+        )
+    }
+
+    suspend fun translateArticleViaGoogle(
+        article: NewsArticle,
+        targetLangCode: String
+    ): Result<NewsTranslation> = withContext(Dispatchers.IO) {
+        val cacheKey = "${article.id}:$targetLangCode"
+        translationCache[cacheKey]?.let { return@withContext Result.success(it) }
+        try {
+            val (translatedHeadline, translatedDesc) = coroutineScope {
+                val headlineDeferred = async { translateTextViaGoogle(article.headline, targetLangCode) }
+                val descDeferred = async {
+                    if (article.description.isBlank()) Pair("", null)
+                    else translateTextViaGoogle(article.description, targetLangCode)
+                }
+                headlineDeferred.await() to descDeferred.await()
+            }
+            val resultHeadline = translatedHeadline.first.ifBlank { article.headline }
+            val resultDesc = translatedDesc.first.ifBlank { article.description }
+            val translation = NewsTranslation(
+                headline = resultHeadline,
+                description = resultDesc,
+                detectedSourceLang = translatedHeadline.second ?: translatedDesc.second,
+                targetLangCode = targetLangCode
+            )
+            translationCache[cacheKey] = translation
+            Result.success(translation)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun translateTextViaGoogle(
+        text: String,
+        targetLangCode: String
+    ): Pair<String, String?> {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return "" to null
+        val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${Uri.encode(targetLangCode)}&dt=t&q=${Uri.encode(trimmed)}"
+        val raw = api.fetchRawUrl(url).use { it.string() }
+        val root = JSONArray(raw)
+        val segments = root.optJSONArray(0) ?: return "" to null
+        val out = StringBuilder()
+        for (i in 0 until segments.length()) {
+            val piece = segments.optJSONArray(i)?.optString(0).orEmpty()
+            out.append(piece)
+        }
+        val detected = root.optString(2).takeIf { it.isNotBlank() && it != "null" }
+        return out.toString().trim() to detected
+    }
+
+    private fun statusRank(status: MatchStatus): Int = when (status) {
+        MatchStatus.LIVE -> 0
+        MatchStatus.UPCOMING -> 1
+        MatchStatus.FINAL -> 2
+    }
+
+    private fun MatchItem.toEntity(): CachedMatchEntity = CachedMatchEntity(
+        id = id,
+        leagueId = league.id,
+        name = name,
+        shortName = shortName,
+        status = status.name,
+        statusDetail = statusDetail,
+        clock = clock,
+        period = period,
+        startTimeIso = startTimeIso,
+        startTimeMillis = startTimeMillis,
+        homeId = homeTeam.id,
+        homeName = homeTeam.name,
+        homeShortName = homeTeam.shortName,
+        homeAbbr = homeTeam.abbreviation,
+        homeLogo = homeTeam.logoUrl,
+        homeColor = homeTeam.colorHex,
+        homeRecord = homeTeam.record,
+        homeScore = homeTeam.score,
+        homeScoreText = homeTeam.scoreText,
+        homeWinner = homeTeam.isWinner,
+        awayId = awayTeam.id,
+        awayName = awayTeam.name,
+        awayShortName = awayTeam.shortName,
+        awayAbbr = awayTeam.abbreviation,
+        awayLogo = awayTeam.logoUrl,
+        awayColor = awayTeam.colorHex,
+        awayRecord = awayTeam.record,
+        awayScore = awayTeam.score,
+        awayScoreText = awayTeam.scoreText,
+        awayWinner = awayTeam.isWinner,
+        venue = venue,
+        broadcastsCsv = broadcasts.joinToString("|"),
+        officialUrl = officialUrl,
+        headline = headline,
+        hasHighlights = hasHighlights,
+        awayLinescoresCsv = awayTeam.linescores.joinToString("|"),
+        homeLinescoresCsv = homeTeam.linescores.joinToString("|"),
+        situationText = situationText,
+        seriesOrRound = seriesOrRound,
+        oddsDisplay = oddsDisplay,
+        leaderSnippet = leaderSnippet,
+        updatedAtMillis = System.currentTimeMillis()
+    )
+
+    private fun CachedMatchEntity.toDomain(): MatchItem = MatchItem(
+        id = id,
+        league = SportLeague.fromId(leagueId),
+        name = name,
+        shortName = shortName,
+        status = runCatching { MatchStatus.valueOf(status) }.getOrDefault(MatchStatus.UPCOMING),
+        statusDetail = statusDetail,
+        clock = clock,
+        period = period,
+        startTimeIso = startTimeIso,
+        startTimeMillis = startTimeMillis,
+        homeTeam = TeamInfo(
+            id = homeId,
+            name = homeName,
+            shortName = homeShortName,
+            abbreviation = homeAbbr,
+            logoUrl = homeLogo,
+            colorHex = homeColor,
+            record = homeRecord,
+            score = homeScore,
+            scoreText = homeScoreText,
+            isWinner = homeWinner,
+            linescores = homeLinescoresCsv.split("|").filter { it.isNotBlank() }
+        ),
+        awayTeam = TeamInfo(
+            id = awayId,
+            name = awayName,
+            shortName = awayShortName,
+            abbreviation = awayAbbr,
+            logoUrl = awayLogo,
+            colorHex = awayColor,
+            record = awayRecord,
+            score = awayScore,
+            scoreText = awayScoreText,
+            isWinner = awayWinner,
+            linescores = awayLinescoresCsv.split("|").filter { it.isNotBlank() }
+        ),
+        venue = venue,
+        broadcasts = broadcastsCsv.split("|").filter { it.isNotBlank() },
+        officialUrl = officialUrl,
+        headline = headline,
+        hasHighlights = hasHighlights,
+        situationText = situationText,
+        seriesOrRound = seriesOrRound,
+        oddsDisplay = oddsDisplay,
+        leaderSnippet = leaderSnippet,
+        updatedAtMillis = updatedAtMillis
+    )
+}

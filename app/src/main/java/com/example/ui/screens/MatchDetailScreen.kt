@@ -1,0 +1,1232 @@
+package com.example.ui.screens
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.Gavel
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PlayCircleFilled
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.SportsScore
+import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ButtonGroup
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilledTonalIconToggleButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.ToggleButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.example.R
+import com.example.data.model.GameLeader
+import com.example.data.model.HighlightVideo
+import com.example.data.model.MatchItem
+import com.example.data.model.MatchStatus
+import com.example.data.model.PlayEvent
+import com.example.data.model.TeamInfo
+import com.example.data.model.TeamStatRow
+import com.example.ui.components.LiveVideoPlayerCard
+import com.example.ui.components.MatchSharedElementKey
+import com.example.ui.components.MatchSharedElementPart
+import com.example.ui.components.MomentumSparkline
+import com.example.ui.components.PredictiveBackContainer
+import com.example.ui.components.PulsingLivePill
+import com.example.ui.components.RollingScoreText
+import com.example.ui.components.TeamLogoBadge
+import com.example.ui.components.leagueIcon
+import com.example.ui.components.readableTeamAccent
+import com.example.ui.components.segmentedListItemShape
+import com.example.ui.components.sharedMatchBounds
+import com.example.ui.components.sharedMatchElement
+import com.example.ui.i18n.appStrings
+import com.example.ui.i18n.localizedDisplayName
+import com.example.ui.theme.ClockMonoStyle
+import com.example.ui.viewmodel.MatchDetailUiState
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun MatchDetailScreen(
+    state: MatchDetailUiState,
+    isFollowed: Boolean,
+    onBack: () -> Unit,
+    onToggleFollow: (MatchItem) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val strings = appStrings
+    val context = LocalContext.current
+    val detail = state.detail
+    val match = detail?.match
+    var selectedTab by remember(match?.id) { mutableIntStateOf(0) }
+    var activeVideo by remember(match?.id) { mutableStateOf<HighlightVideo?>(null) }
+
+    val screenAwayGlow = match?.let { readableTeamAccent(it.awayTeam.colorHex, MaterialTheme.colorScheme.secondary) }
+        ?: MaterialTheme.colorScheme.secondary
+    val screenHomeGlow = match?.let { readableTeamAccent(it.homeTeam.colorHex, MaterialTheme.colorScheme.primary) }
+        ?: MaterialTheme.colorScheme.primary
+
+    PredictiveBackContainer(onBack = onBack, modifier = modifier) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .drawBehind {
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(screenAwayGlow.copy(alpha = 0.12f), Color.Transparent),
+                        center = Offset(size.width * 0.12f, size.height * 0.08f),
+                        radius = size.width * 0.72f
+                    )
+                )
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(screenHomeGlow.copy(alpha = 0.12f), Color.Transparent),
+                        center = Offset(size.width * 0.88f, size.height * 0.08f),
+                        radius = size.width * 0.72f
+                    )
+                )
+            }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 760.dp)
+                .align(Alignment.CenterHorizontally)
+                .statusBarsPadding()
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            FilledTonalIconButton(
+                onClick = onBack,
+                modifier = Modifier.testTag("detail_back_button")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = strings.back
+                )
+            }
+            if (match != null) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = leagueIcon(match.league),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = match.league.localizedDisplayName(strings.language),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (match != null) {
+                    FilledTonalIconButton(
+                        onClick = {
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(
+                                    Intent.EXTRA_TEXT,
+                                    "${strings.shareScorePrefix}${match.awayTeam.shortName} ${match.awayTeam.scoreText} - ${match.homeTeam.scoreText} ${match.homeTeam.shortName} (${match.statusDetail})"
+                                )
+                            }
+                            runCatching { context.startActivity(Intent.createChooser(sendIntent, strings.shareScoreChooser)) }
+                        },
+                        modifier = Modifier.testTag("detail_share_button")
+                    ) {
+                        Icon(Icons.Rounded.Share, contentDescription = strings.shareScoreCd, modifier = Modifier.size(20.dp))
+                    }
+                    FilledTonalIconToggleButton(
+                        checked = isFollowed,
+                        onCheckedChange = { onToggleFollow(match) },
+                        modifier = Modifier.testTag("detail_follow_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isFollowed) Icons.Filled.NotificationsActive else Icons.Outlined.NotificationsNone,
+                            contentDescription = if (isFollowed) strings.removeFollowCd else strings.addFollowCd,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        if (match == null) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                if (state.isLoading) {
+                    ContainedLoadingIndicator(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        indicatorColor = MaterialTheme.colorScheme.primary
+                    )
+                } else {
+                    Text(
+                        text = state.errorMessage ?: strings.cannotLoadMatchDetail,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            return@Column
+        }
+
+        val awayColor = readableTeamAccent(match.awayTeam.colorHex, MaterialTheme.colorScheme.secondary)
+        val homeColor = readableTeamAccent(match.homeTeam.colorHex, MaterialTheme.colorScheme.primary)
+        val surfaceBase = MaterialTheme.colorScheme.surfaceContainerHigh
+
+        // Dual-tone team-branded scoreboard hero
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 760.dp)
+                .align(Alignment.CenterHorizontally)
+                .padding(horizontal = 16.dp)
+                .sharedMatchBounds(MatchSharedElementKey(match.id, MatchSharedElementPart.CARD)),
+            shape = RoundedCornerShape(32.dp),
+            color = surfaceBase,
+            tonalElevation = 2.dp,
+            border = BorderStroke(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f)
+            )
+        ) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                val studioPreview = if (LocalInspectionMode.current) {
+                    painterResource(R.drawable.img_stream_backdrop)
+                } else null
+                AsyncImage(
+                    model = R.drawable.img_stream_backdrop,
+                    contentDescription = null,
+                    placeholder = studioPreview,
+                    error = studioPreview,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .matchParentSize()
+                        .alpha(0.14f)
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(
+                                    awayColor.copy(alpha = 0.22f),
+                                    surfaceBase.copy(alpha = 0.80f),
+                                    homeColor.copy(alpha = 0.22f)
+                                )
+                            )
+                        )
+                        .padding(18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                if (match.status == MatchStatus.LIVE) {
+                    PulsingLivePill(label = match.statusDetail)
+                } else {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.7f)
+                    ) {
+                        Text(
+                            text = match.statusDetail,
+                            style = ClockMonoStyle,
+                            color = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+                if (!match.seriesOrRound.isNullOrBlank()) {
+                    Text(
+                        text = match.seriesOrRound,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    DetailTeamBadge(
+                        team = match.awayTeam,
+                        accent = awayColor,
+                        roleLabel = strings.awayRole,
+                        logoModifier = Modifier.sharedMatchElement(
+                            MatchSharedElementKey(match.id, MatchSharedElementPart.AWAY_LOGO)
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(horizontal = 6.dp)
+                    ) {
+                        RollingScoreText(
+                            scoreText = match.awayTeam.scoreText,
+                            isLeading = match.awayTeam.score >= match.homeTeam.score,
+                            isHero = true
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(width = 4.dp, height = 20.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.6f))
+                        )
+                        RollingScoreText(
+                            scoreText = match.homeTeam.scoreText,
+                            isLeading = match.homeTeam.score >= match.awayTeam.score,
+                            isHero = true
+                        )
+                    }
+                    DetailTeamBadge(
+                        team = match.homeTeam,
+                        accent = homeColor,
+                        roleLabel = strings.homeRole,
+                        logoModifier = Modifier.sharedMatchElement(
+                            MatchSharedElementKey(match.id, MatchSharedElementPart.HOME_LOGO)
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                // Quarter / Set / Inning Linescore Strip
+                if (match.awayTeam.linescores.isNotEmpty() && match.homeTeam.linescores.isNotEmpty()) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    LinescoreStrip(away = match.awayTeam, home = match.homeTeam)
+                }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        val detailTabs = listOf(
+            strings.tabOverview,
+            if (detail.plays.isNotEmpty()) "${strings.tabPlays} ${detail.plays.size}" else strings.tabPlays,
+            if (detail.stats.isNotEmpty()) "${strings.tabStats} ${detail.stats.size}" else strings.tabStats,
+            if (detail.leaders.isNotEmpty()) "${strings.tabLeaders} ${detail.leaders.size}" else strings.tabLeaders
+        )
+        val detailTabInteractions = remember { List(detailTabs.size) { MutableInteractionSource() } }
+        ButtonGroup(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 760.dp)
+                .align(Alignment.CenterHorizontally)
+                .padding(horizontal = 16.dp),
+            overflowIndicator = { menuState ->
+                ButtonGroupDefaults.OverflowIndicator(menuState = menuState)
+            }
+        ) {
+            detailTabs.forEachIndexed { idx, title ->
+                val active = selectedTab == idx
+                customItem(
+                    buttonGroupContent = {
+                        ToggleButton(
+                            checked = active,
+                            onCheckedChange = { if (it) selectedTab = idx },
+                            shapes = when (idx) {
+                                0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                detailTabs.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                            },
+                            interactionSource = detailTabInteractions[idx],
+                            modifier = Modifier
+                                .weight(1f)
+                                .animateWidth(detailTabInteractions[idx])
+                                .testTag("detail_tab_$idx")
+                        ) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1
+                            )
+                        }
+                    },
+                    menuContent = { menu ->
+                        DropdownMenuItem(
+                            text = { Text(title) },
+                            onClick = {
+                                selectedTab = idx
+                                menu.dismiss()
+                            }
+                        )
+                    }
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 760.dp)
+                .align(Alignment.CenterHorizontally),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = navBarBottom + 28.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            when (selectedTab) {
+                0 -> {
+                    if (activeVideo != null && !activeVideo!!.streamUrl.isNullOrBlank()) {
+                        item(key = "active_player") {
+                            Box(modifier = Modifier.padding(bottom = 9.dp)) {
+                                LiveVideoPlayerCard(
+                                    streamUrl = activeVideo!!.streamUrl!!,
+                                    title = activeVideo!!.title,
+                                    onClose = { activeVideo = null }
+                                )
+                            }
+                        }
+                    }
+                    val latestPlay = detail.plays.firstOrNull()
+                    if (latestPlay != null) {
+                        item(key = "latest_play_preview") {
+                            Surface(
+                                onClick = { selectedTab = 1 },
+                                shape = RoundedCornerShape(24.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 9.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.SportsScore,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Text(
+                                                text = strings.latestPlayLabel,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                        val timeTag = listOf(latestPlay.periodDisplay, latestPlay.clockDisplay)
+                                            .filter { it.isNotBlank() }
+                                            .joinToString(" · ")
+                                        Text(
+                                            text = if (timeTag.isNotBlank()) "$timeTag · ${strings.viewAllArrow}" else strings.viewAllArrow,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                    Text(
+                                        text = latestPlay.text,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    item(key = "match_info_card") {
+                        Box(modifier = Modifier.padding(bottom = 9.dp)) {
+                            MatchRealInfoCard(
+                                match = match,
+                                attendance = detail.attendance,
+                                officials = detail.officials
+                            )
+                        }
+                    }
+                    if (detail.leaders.isNotEmpty()) {
+                        item(key = "overview_leaders_preview") {
+                            Surface(
+                                onClick = { selectedTab = 3 },
+                                shape = RoundedCornerShape(24.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 9.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = strings.leadersTitle,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = strings.viewAllArrow,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                    detail.leaders.take(3).forEach { leader ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                                Text(
+                                                    text = "${leader.playerName} (${leader.teamAbbreviation})",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = leader.category,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            Text(
+                                                text = leader.displayValue,
+                                                style = ClockMonoStyle,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (!match.officialUrl.isNullOrBlank()) {
+                        item(key = "official_btn") {
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(match.officialUrl)))
+                                    }
+                                },
+                                shapes = ButtonDefaults.shapes(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 9.dp)
+                                    .height(48.dp)
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(strings.openOfficialPage)
+                            }
+                        }
+                    }
+                    if (detail.winProbHome.size >= 2) {
+                        item(key = "momentum_chart") {
+                            MomentumSparkline(
+                                winProbHome = detail.winProbHome,
+                                awayAbbr = match.awayTeam.abbreviation,
+                                homeAbbr = match.homeTeam.abbreviation,
+                                awayColor = awayColor,
+                                homeColor = homeColor,
+                                modifier = Modifier.padding(bottom = 9.dp)
+                            )
+                        }
+                    }
+                    if (detail.videos.isNotEmpty()) {
+                        item(key = "vid_header") {
+                            Text(
+                                text = strings.highlightsTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(top = 6.dp, bottom = 5.dp, start = 4.dp)
+                            )
+                        }
+                        itemsIndexed(detail.videos, key = { _, v -> v.id }, contentType = { _, _ -> "video_row" }) { idx, vid ->
+                            Surface(
+                                onClick = {
+                                    if (!vid.streamUrl.isNullOrBlank()) activeVideo = vid
+                                    else if (!vid.externalUrl.isNullOrBlank()) {
+                                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(vid.externalUrl))) }
+                                    }
+                                },
+                                shape = segmentedListItemShape(idx, detail.videos.size),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Icon(Icons.Rounded.PlayCircleFilled, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(34.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(vid.title, style = MaterialTheme.typography.titleSmall, maxLines = 2)
+                                        Text(vid.durationLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                1 -> {
+                    if (state.isLoading && detail.plays.isEmpty()) {
+                        item { Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { ContainedLoadingIndicator() } }
+                    } else if (detail.plays.isEmpty()) {
+                        item { EmptyTabHint(strings.noPlaysYet) }
+                    } else {
+                        items(detail.plays, key = { it.id }, contentType = { "play_row" }) { play ->
+                            PlayEventTimelineRow(play = play)
+                        }
+                    }
+                }
+
+                2 -> {
+                    if (state.isLoading && detail.stats.isEmpty()) {
+                        item { Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { ContainedLoadingIndicator() } }
+                    } else if (detail.stats.isEmpty()) {
+                        item { EmptyTabHint(strings.noStatsYet) }
+                    } else {
+                        item(key = "stats_header", contentType = "stats_header") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp)
+                                    .padding(bottom = 5.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(match.awayTeam.shortName, style = MaterialTheme.typography.titleSmall, color = awayColor, fontWeight = FontWeight.Bold)
+                                Text(match.homeTeam.shortName, style = MaterialTheme.typography.titleSmall, color = homeColor, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        itemsIndexed(detail.stats, key = { _, stat -> stat.label }, contentType = { _, _ -> "stat_row" }) { idx, stat ->
+                            StatComparisonBar(
+                                stat = stat,
+                                awayColor = awayColor,
+                                homeColor = homeColor,
+                                shape = segmentedListItemShape(idx, detail.stats.size),
+                                modifier = Modifier.animateItem()
+                            )
+                        }
+                    }
+                }
+
+                3 -> {
+                    if (state.isLoading && detail.leaders.isEmpty()) {
+                        item { Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { ContainedLoadingIndicator() } }
+                    } else if (detail.leaders.isEmpty()) {
+                        item { EmptyTabHint(strings.noLeadersYet) }
+                    } else {
+                        itemsIndexed(detail.leaders, key = { _, it -> "${it.teamAbbreviation}_${it.category}_${it.playerName}" }, contentType = { _, _ -> "leader_row" }) { idx, leader ->
+                            LeaderCard(
+                                leader = leader,
+                                shape = segmentedListItemShape(idx, detail.leaders.size)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+    }
+}
+
+@Composable
+private fun LinescoreStrip(away: TeamInfo, home: TeamInfo) {
+    val count = minOf(away.linescores.size, home.linescores.size, 6)
+    val awayLeads = away.score >= home.score
+    val homeLeads = home.score >= away.score
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = appStrings.lineScoreTeam,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                modifier = Modifier.width(42.dp)
+            )
+            repeat(count) { idx ->
+                Text(
+                    text = "${idx + 1}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Text(
+                text = appStrings.lineScoreTotal,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.width(42.dp)
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(away.abbreviation, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(42.dp))
+            away.linescores.take(count).forEach {
+                Text(it, style = ClockMonoStyle, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+            }
+            Surface(
+                shape = CircleShape,
+                color = if (awayLeads) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                modifier = Modifier.width(42.dp)
+            ) {
+                Text(
+                    text = away.scoreText,
+                    style = ClockMonoStyle,
+                    color = if (awayLeads) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = if (awayLeads) FontWeight.ExtraBold else FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(vertical = 2.dp)
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(home.abbreviation, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(42.dp))
+            home.linescores.take(count).forEach {
+                Text(it, style = ClockMonoStyle, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+            }
+            Surface(
+                shape = CircleShape,
+                color = if (homeLeads) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                modifier = Modifier.width(42.dp)
+            ) {
+                Text(
+                    text = home.scoreText,
+                    style = ClockMonoStyle,
+                    color = if (homeLeads) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = if (homeLeads) FontWeight.ExtraBold else FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(vertical = 2.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailTeamBadge(
+    team: TeamInfo,
+    accent: androidx.compose.ui.graphics.Color,
+    roleLabel: String = "",
+    logoModifier: Modifier = Modifier,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        val isPortrait = team.logoUrl?.contains("/headshots/") == true
+        Surface(
+            shape = CircleShape,
+            color = accent.copy(alpha = 0.16f),
+            border = BorderStroke(1.dp, accent.copy(alpha = 0.32f)),
+            modifier = Modifier.size(60.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                TeamLogoBadge(
+                    team = team,
+                    size = if (isPortrait) 58.dp else 50.dp,
+                    modifier = logoModifier
+                )
+            }
+        }
+        Text(
+            text = team.shortName,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
+        val metaText = listOf(roleLabel, team.record).filter { it.isNotBlank() }.joinToString(" · ")
+        if (metaText.isNotBlank()) {
+            Text(
+                text = metaText,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlayEventTimelineRow(play: PlayEvent) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // Timeline dot & vertical rail
+        Column(
+            modifier = Modifier
+                .width(16.dp)
+                .fillMaxHeight(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Spacer(modifier = Modifier.height(16.dp))
+            Box(
+                modifier = Modifier
+                    .size(if (play.isScoringPlay) 12.dp else 8.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (play.isScoringPlay) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.outlineVariant
+                    )
+            )
+            Box(
+                modifier = Modifier
+                    .width(2.dp)
+                    .weight(1f)
+                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            )
+        }
+
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = if (play.isScoringPlay) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier
+                .weight(1f)
+                .padding(bottom = 9.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (play.isScoringPlay) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                            ) {
+                                Text(
+                                    text = appStrings.scoringPlayBadge,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = listOf(play.periodDisplay, play.clockDisplay).filter { it.isNotBlank() }.joinToString(" · "),
+                            style = ClockMonoStyle,
+                            color = if (play.isScoringPlay) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.secondary
+                        )
+                    }
+                    if (play.scoreAfter != null) {
+                        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary) {
+                            Text(
+                                text = play.scoreAfter,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = play.text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (play.isScoringPlay) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MatchRealInfoCard(
+    match: MatchItem,
+    attendance: String?,
+    officials: List<String> = emptyList()
+) {
+    val strings = appStrings
+    val kickoffFormatted = remember(match.startTimeMillis) {
+        if (match.startTimeMillis > 0L) {
+            java.text.SimpleDateFormat("yyyy/M/d HH:mm", java.util.Locale.getDefault())
+                .format(java.util.Date(match.startTimeMillis))
+        } else null
+    }
+    val rows = buildList {
+        if (!match.headline.isNullOrBlank()) add(Triple(Icons.Rounded.LiveTv, strings.headlineLabel, match.headline))
+        if (!match.seriesOrRound.isNullOrBlank()) add(Triple(Icons.Rounded.EmojiEvents, strings.seriesRoundLabel, match.seriesOrRound))
+        if (kickoffFormatted != null) add(Triple(Icons.Rounded.Schedule, strings.kickoffTimeLabel, kickoffFormatted))
+        if (!match.oddsDisplay.isNullOrBlank()) add(Triple(Icons.Rounded.TrendingUp, strings.oddsLabel, match.oddsDisplay))
+        if (match.venue.isNotBlank()) add(Triple(Icons.Rounded.LocationOn, strings.venueLabel, match.venue))
+        if (!attendance.isNullOrBlank()) add(Triple(Icons.Rounded.Groups, strings.attendanceLabel, attendance))
+        if (match.broadcasts.isNotEmpty()) add(Triple(Icons.Rounded.LiveTv, strings.broadcastLabel, match.broadcasts.joinToString(" · ")))
+        if (officials.isNotEmpty()) add(Triple(Icons.Rounded.Gavel, strings.officialsLabel, officials.joinToString(" · ")))
+    }
+    if (rows.isEmpty()) {
+        EmptyTabHint(strings.noExtraInfoYet)
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        rows.forEachIndexed { idx, (icon, label, value) ->
+            Surface(
+                shape = segmentedListItemShape(idx, rows.size),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatComparisonBar(
+    stat: TeamStatRow,
+    awayColor: Color = MaterialTheme.colorScheme.secondary,
+    homeColor: Color = MaterialTheme.colorScheme.primary,
+    shape: RoundedCornerShape = RoundedCornerShape(22.dp),
+    modifier: Modifier = Modifier
+) {
+    val total = (stat.awayValue + stat.homeValue).coerceAtLeast(0.001f)
+    val awayRatio by animateFloatAsState(
+        targetValue = (stat.awayValue / total).coerceIn(0.05f, 0.95f),
+        label = "away_stat_bar"
+    )
+    val awayLeads = stat.awayValue > stat.homeValue
+    val homeLeads = stat.homeValue > stat.awayValue
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(horizontal = 16.dp, vertical = 13.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                stat.awayDisplay,
+                style = ClockMonoStyle,
+                fontWeight = if (awayLeads) FontWeight.ExtraBold else FontWeight.Medium,
+                color = if (awayLeads) awayColor else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(stat.label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+            Text(
+                stat.homeDisplay,
+                style = ClockMonoStyle,
+                fontWeight = if (homeLeads) FontWeight.ExtraBold else FontWeight.Medium,
+                color = if (homeLeads) homeColor else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(10.dp)
+                .clip(CircleShape),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .weight(awayRatio)
+                    .fillMaxSize()
+                    .clip(CircleShape)
+                    .background(awayColor.copy(alpha = if (homeLeads) 0.34f else 1f))
+            )
+            Box(
+                modifier = Modifier
+                    .weight(1f - awayRatio)
+                    .fillMaxSize()
+                    .clip(CircleShape)
+                    .background(homeColor.copy(alpha = if (awayLeads) 0.34f else 1f))
+            )
+        }
+    }
+}
+
+@Composable
+private fun LeaderCard(
+    leader: GameLeader,
+    shape: RoundedCornerShape = RoundedCornerShape(24.dp)
+) {
+    Surface(
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainer
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            val leaderContext = LocalContext.current
+            var headshotFailed by remember(leader.headshotUrl) { mutableStateOf(false) }
+            val primaryColor = MaterialTheme.colorScheme.primary
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.25.dp, primaryColor.copy(alpha = 0.32f)),
+                modifier = Modifier.size(56.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.48f)
+                                )
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (!leader.headshotUrl.isNullOrBlank() && !headshotFailed) {
+                        val req = remember(leader.headshotUrl, leaderContext) {
+                            ImageRequest.Builder(leaderContext)
+                                .data(leader.headshotUrl)
+                                .crossfade(true)
+                                .build()
+                        }
+                        AsyncImage(
+                            model = req,
+                            contentDescription = leader.playerName,
+                            onError = { headshotFailed = true },
+                            alignment = Alignment.TopCenter,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Person,
+                            contentDescription = leader.playerName,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
+                            modifier = Modifier.size(30.dp)
+                        )
+                    }
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = leader.category,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = primaryColor,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (leader.teamAbbreviation.isNotBlank()) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest
+                        ) {
+                            Text(
+                                text = leader.teamAbbreviation,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = leader.playerName,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHighest
+            ) {
+                Text(
+                    text = leader.displayValue,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyTabHint(text: String) {
+    Surface(
+        shape = RoundedCornerShape(26.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 42.dp, horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.size(48.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Info,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}

@@ -1,0 +1,30 @@
+<resources>
+    <string name="app_name">PulseSport</string>
+    <string name="nav_scores">스코어</string>
+    <string name="nav_standings">순위</string>
+    <string name="nav_news">뉴스</string>
+    <string name="nav_alerts">설정</string>
+
+    <string name="channel_scores_name">실시간 스코어 알림</string>
+    <string name="channel_scores_desc">득점, 리드 교체 및 최종 스코어를 알려드립니다</string>
+    <string name="channel_reminders_name">경기 시작 알림</string>
+    <string name="channel_reminders_desc">팔로우한 경기 시작 전에 알림을 보냅니다</string>
+
+    <string name="status_live">LIVE</string>
+    <string name="status_upcoming">예정</string>
+    <string name="status_final">종료</string>
+
+    <string name="cd_search">경기 또는 팀 검색</string>
+    <string name="cd_refresh">스코어 새로고침</string>
+    <string name="cd_settings">설정 및 알림</string>
+    <string name="cd_back">뒤로</string>
+    <string name="cd_favorite">팔로우</string>
+    <string name="cd_alert_toggle">실시간 알림 전환</string>
+    <string name="cd_share_match">스코어 공유</string>
+    <string name="cd_open_official">공식 중계 열기</string>
+    <string name="cd_hero_stadium">야간 경기장 배경</string>
+    <string name="cd_stream_backdrop">중계 스튜디오 배경</string>
+    <string name="cd_empty_alerts">알림 없음 일러스트</string>
+    <string name="cd_news_thumbnail">뉴스 썸네일</string>
+    <string name="cd_team_logo">팀 로고</string>
+</resources>

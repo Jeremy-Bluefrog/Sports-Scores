@@ -1,0 +1,6 @@
+{
+  "name": "極速賽事",
+  "description": "即時體育賽事比分、戰績排行、多運動快訊影音（含籃球、足球、棒球、網球、高爾夫、賽車、格鬥、水上・游泳等）與即時推播通知，採用 Material 3 Expressive 設計。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
