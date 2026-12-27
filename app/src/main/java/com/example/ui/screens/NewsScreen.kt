@@ -63,9 +63,9 @@ import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -94,7 +94,6 @@ import com.example.data.model.SportLeague
 import com.example.ui.components.LeagueFilterRow
 import com.example.ui.components.LiveVideoPlayerCard
 import com.example.ui.components.SettingsActionButton
-import com.example.ui.components.leagueIcon
 import com.example.ui.components.segmentedListItemShape
 import com.example.ui.i18n.appStrings
 import com.example.ui.i18n.localizedDisplayName
@@ -719,7 +718,6 @@ private fun HighlightClipCard(
         onClick = onClick,
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f)),
         modifier = Modifier
             .width(224.dp)
             .testTag("highlight_card_${video.id}")
@@ -761,7 +759,6 @@ private fun HighlightClipCard(
                     Surface(
                         shape = CircleShape,
                         color = Color(0x99090D16),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.5f)),
                         modifier = Modifier.size(44.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -777,7 +774,6 @@ private fun HighlightClipCard(
                 Surface(
                     shape = CircleShape,
                     color = Color(0xCC090D16),
-                    border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.22f)),
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(8.dp)
@@ -826,7 +822,6 @@ private fun NewsLeadHeroCard(
         onClick = onClick,
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("news_card_${article.id}")
@@ -866,7 +861,6 @@ private fun NewsLeadHeroCard(
                 Surface(
                     shape = CircleShape,
                     color = Color(0x99090D16),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.55f)),
                     modifier = Modifier
                         .align(Alignment.Center)
                         .size(56.dp)

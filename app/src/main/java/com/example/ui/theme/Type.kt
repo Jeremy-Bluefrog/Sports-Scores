@@ -8,6 +8,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
+val GoogleSansFlexFamily = FontFamily(
+    Font(R.font.google_sans_flex_regular, FontWeight.Normal),
+    Font(R.font.google_sans_flex_medium, FontWeight.Medium),
+    Font(R.font.google_sans_flex_semibold, FontWeight.SemiBold),
+    Font(R.font.google_sans_flex_bold, FontWeight.Bold),
+    Font(R.font.google_sans_flex_extrabold, FontWeight.ExtraBold)
+)
+
 val BarlowCondensedFamily = FontFamily(
     Font(R.font.barlow_condensed, FontWeight.Normal),
     Font(R.font.barlow_condensed, FontWeight.Bold),
@@ -29,100 +37,100 @@ val JetBrainsMonoFamily = FontFamily(
 
 val PulseSportTypography = Typography(
     displayLarge = TextStyle(
-        fontFamily = BarlowCondensedFamily,
+        fontFamily = GoogleSansFlexFamily,
         fontWeight = FontWeight.ExtraBold,
         fontSize = 52.sp,
         lineHeight = 56.sp,
         letterSpacing = (-0.5).sp
     ),
     displayMedium = TextStyle(
-        fontFamily = BarlowCondensedFamily,
+        fontFamily = GoogleSansFlexFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 40.sp,
         lineHeight = 44.sp,
         letterSpacing = (-0.25).sp
     ),
     displaySmall = TextStyle(
-        fontFamily = BarlowCondensedFamily,
+        fontFamily = GoogleSansFlexFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 32.sp,
         lineHeight = 36.sp,
         letterSpacing = 0.sp
     ),
     headlineLarge = TextStyle(
-        fontFamily = SpaceGroteskFamily,
+        fontFamily = GoogleSansFlexFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 26.sp,
         lineHeight = 32.sp,
         letterSpacing = (-0.3).sp
     ),
     headlineMedium = TextStyle(
-        fontFamily = SpaceGroteskFamily,
+        fontFamily = GoogleSansFlexFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 22.sp,
         lineHeight = 28.sp,
         letterSpacing = (-0.2).sp
     ),
     headlineSmall = TextStyle(
-        fontFamily = SpaceGroteskFamily,
+        fontFamily = GoogleSansFlexFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 18.sp,
         lineHeight = 24.sp
     ),
     titleLarge = TextStyle(
-        fontFamily = SpaceGroteskFamily,
+        fontFamily = GoogleSansFlexFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 19.sp,
         lineHeight = 24.sp
     ),
     titleMedium = TextStyle(
-        fontFamily = SpaceGroteskFamily,
+        fontFamily = GoogleSansFlexFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 16.sp,
         lineHeight = 22.sp,
         letterSpacing = 0.1.sp
     ),
     titleSmall = TextStyle(
-        fontFamily = SpaceGroteskFamily,
+        fontFamily = GoogleSansFlexFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 14.sp,
         lineHeight = 20.sp,
         letterSpacing = 0.1.sp
     ),
     bodyLarge = TextStyle(
-        fontFamily = SpaceGroteskFamily,
+        fontFamily = GoogleSansFlexFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 15.sp,
         lineHeight = 22.sp
     ),
     bodyMedium = TextStyle(
-        fontFamily = SpaceGroteskFamily,
+        fontFamily = GoogleSansFlexFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
         lineHeight = 21.sp
     ),
     bodySmall = TextStyle(
-        fontFamily = SpaceGroteskFamily,
+        fontFamily = GoogleSansFlexFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 12.5.sp,
         lineHeight = 18.sp
     ),
     labelLarge = TextStyle(
-        fontFamily = SpaceGroteskFamily,
+        fontFamily = GoogleSansFlexFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 13.5.sp,
         lineHeight = 18.sp,
         letterSpacing = 0.15.sp
     ),
     labelMedium = TextStyle(
-        fontFamily = JetBrainsMonoFamily,
+        fontFamily = GoogleSansFlexFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 11.5.sp,
         lineHeight = 15.sp,
         letterSpacing = 0.2.sp
     ),
     labelSmall = TextStyle(
-        fontFamily = JetBrainsMonoFamily,
+        fontFamily = GoogleSansFlexFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 11.sp,
         lineHeight = 14.sp,
@@ -131,7 +139,7 @@ val PulseSportTypography = Typography(
 )
 
 val ScoreDisplayLarge = TextStyle(
-    fontFamily = BarlowCondensedFamily,
+    fontFamily = GoogleSansFlexFamily,
     fontWeight = FontWeight.ExtraBold,
     fontSize = 46.sp,
     lineHeight = 48.sp,
@@ -139,7 +147,7 @@ val ScoreDisplayLarge = TextStyle(
 )
 
 val ScoreDisplayMedium = TextStyle(
-    fontFamily = BarlowCondensedFamily,
+    fontFamily = GoogleSansFlexFamily,
     fontWeight = FontWeight.Bold,
     fontSize = 30.sp,
     lineHeight = 32.sp,
@@ -147,7 +155,7 @@ val ScoreDisplayMedium = TextStyle(
 )
 
 val ClockMonoStyle = TextStyle(
-    fontFamily = JetBrainsMonoFamily,
+    fontFamily = GoogleSansFlexFamily,
     fontWeight = FontWeight.Bold,
     fontSize = 12.sp,
     lineHeight = 16.sp,

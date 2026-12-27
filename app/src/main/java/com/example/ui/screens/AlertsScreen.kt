@@ -38,6 +38,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -51,7 +52,6 @@ import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PauseCircle
-import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.SportsScore
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Tune
@@ -75,8 +75,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -199,8 +199,8 @@ fun AlertsScreen(
                 ) {
                     Text(
                         text = strings.settingsTitle,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.displaySmall,
+                        fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onBackground,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -256,7 +256,7 @@ fun AlertsScreen(
                 .widthIn(max = 760.dp)
                 .align(Alignment.CenterHorizontally),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = navBarBottom + 28.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (!permissionGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 item(key = "perm_banner") {
@@ -312,10 +312,9 @@ fun AlertsScreen(
 
             item(key = "push_controls_card") {
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(28.dp),
                     color = MaterialTheme.colorScheme.surfaceContainer,
                     tonalElevation = 1.dp,
-                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)),
                     modifier = Modifier.padding(bottom = 8.dp)
                 ) {
                     Column(
@@ -389,7 +388,7 @@ fun AlertsScreen(
                                 .height(48.dp)
                                 .testTag("send_test_push_button")
                         ) {
-                            Icon(Icons.Rounded.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(strings.sendTestPush, fontWeight = FontWeight.Bold)
                         }
@@ -400,10 +399,9 @@ fun AlertsScreen(
             item(key = "language_card") {
                 val selectedLanguage = AppLanguage.fromCode(settings.languageCode)
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(28.dp),
                     color = MaterialTheme.colorScheme.surfaceContainer,
                     tonalElevation = 1.dp,
-                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)),
                     modifier = Modifier.padding(bottom = 8.dp)
                 ) {
                     Column(
@@ -470,10 +468,9 @@ fun AlertsScreen(
 
             item(key = "appearance_sync_card") {
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(28.dp),
                     color = MaterialTheme.colorScheme.surfaceContainer,
                     tonalElevation = 1.dp,
-                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)),
                     modifier = Modifier.padding(bottom = 8.dp)
                 ) {
                     Column(

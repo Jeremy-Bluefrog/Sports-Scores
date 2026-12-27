@@ -33,20 +33,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.LocationOn
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayCircleFilled
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SportsScore
-import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.ButtonGroupDefaults
@@ -63,10 +62,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,7 +85,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import com.example.R
 import com.example.data.model.GameLeader
 import com.example.data.model.HighlightVideo
@@ -99,6 +97,7 @@ import com.example.ui.components.LiveVideoPlayerCard
 import com.example.ui.components.MatchSharedElementKey
 import com.example.ui.components.MatchSharedElementPart
 import com.example.ui.components.MomentumSparkline
+import com.example.ui.components.PlayerAvatar
 import com.example.ui.components.PredictiveBackContainer
 import com.example.ui.components.PulsingLivePill
 import com.example.ui.components.RollingScoreText
@@ -222,7 +221,7 @@ fun MatchDetailScreen(
                         modifier = Modifier.testTag("detail_follow_button")
                     ) {
                         Icon(
-                            imageVector = if (isFollowed) Icons.Filled.NotificationsActive else Icons.Outlined.NotificationsNone,
+                            imageVector = if (isFollowed) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsNone,
                             contentDescription = if (isFollowed) strings.removeFollowCd else strings.addFollowCd,
                             modifier = Modifier.size(20.dp)
                         )
@@ -262,39 +261,22 @@ fun MatchDetailScreen(
                 .sharedMatchBounds(MatchSharedElementKey(match.id, MatchSharedElementPart.CARD)),
             shape = RoundedCornerShape(32.dp),
             color = surfaceBase,
-            tonalElevation = 2.dp,
-            border = BorderStroke(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f)
-            )
+            tonalElevation = 2.dp
         ) {
             Box(modifier = Modifier.fillMaxWidth()) {
-                val studioPreview = if (LocalInspectionMode.current) {
-                    painterResource(R.drawable.img_stream_backdrop)
-                } else null
-                AsyncImage(
-                    model = R.drawable.img_stream_backdrop,
-                    contentDescription = null,
-                    placeholder = studioPreview,
-                    error = studioPreview,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .matchParentSize()
-                        .alpha(0.14f)
-                )
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(
                             Brush.horizontalGradient(
                                 colors = listOf(
-                                    awayColor.copy(alpha = 0.22f),
-                                    surfaceBase.copy(alpha = 0.80f),
-                                    homeColor.copy(alpha = 0.22f)
+                                    awayColor.copy(alpha = 0.38f),
+                                    surfaceBase.copy(alpha = 0.55f),
+                                    homeColor.copy(alpha = 0.38f)
                                 )
                             )
                         )
-                        .padding(18.dp),
+                        .padding(22.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -322,7 +304,6 @@ fun MatchDetailScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -566,6 +547,12 @@ fun MatchDetailScreen(
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
+                                            PlayerAvatar(
+                                                playerName = leader.playerName,
+                                                headshotUrl = leader.headshotUrl,
+                                                size = 44.dp,
+                                                modifier = Modifier.padding(end = 10.dp)
+                                            )
                                             Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                                 Text(
                                                     text = "${leader.playerName} (${leader.teamAbbreviation})",
@@ -826,7 +813,6 @@ private fun DetailTeamBadge(
         Surface(
             shape = CircleShape,
             color = accent.copy(alpha = 0.16f),
-            border = BorderStroke(1.dp, accent.copy(alpha = 0.32f)),
             modifier = Modifier.size(60.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
@@ -966,7 +952,7 @@ private fun MatchRealInfoCard(
         if (!match.headline.isNullOrBlank()) add(Triple(Icons.Rounded.LiveTv, strings.headlineLabel, match.headline))
         if (!match.seriesOrRound.isNullOrBlank()) add(Triple(Icons.Rounded.EmojiEvents, strings.seriesRoundLabel, match.seriesOrRound))
         if (kickoffFormatted != null) add(Triple(Icons.Rounded.Schedule, strings.kickoffTimeLabel, kickoffFormatted))
-        if (!match.oddsDisplay.isNullOrBlank()) add(Triple(Icons.Rounded.TrendingUp, strings.oddsLabel, match.oddsDisplay))
+        if (!match.oddsDisplay.isNullOrBlank()) add(Triple(Icons.AutoMirrored.Rounded.TrendingUp, strings.oddsLabel, match.oddsDisplay))
         if (match.venue.isNotBlank()) add(Triple(Icons.Rounded.LocationOn, strings.venueLabel, match.venue))
         if (!attendance.isNullOrBlank()) add(Triple(Icons.Rounded.Groups, strings.attendanceLabel, attendance))
         if (match.broadcasts.isNotEmpty()) add(Triple(Icons.Rounded.LiveTv, strings.broadcastLabel, match.broadcasts.joinToString(" · ")))
@@ -1090,53 +1076,11 @@ private fun LeaderCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            val leaderContext = LocalContext.current
-            var headshotFailed by remember(leader.headshotUrl) { mutableStateOf(false) }
-            val primaryColor = MaterialTheme.colorScheme.primary
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(1.25.dp, primaryColor.copy(alpha = 0.32f)),
-                modifier = Modifier.size(56.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.48f)
-                                )
-                            )
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (!leader.headshotUrl.isNullOrBlank() && !headshotFailed) {
-                        val req = remember(leader.headshotUrl, leaderContext) {
-                            ImageRequest.Builder(leaderContext)
-                                .data(leader.headshotUrl)
-                                .crossfade(true)
-                                .build()
-                        }
-                        AsyncImage(
-                            model = req,
-                            contentDescription = leader.playerName,
-                            onError = { headshotFailed = true },
-                            alignment = Alignment.TopCenter,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Rounded.Person,
-                            contentDescription = leader.playerName,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
-                            modifier = Modifier.size(30.dp)
-                        )
-                    }
-                }
-            }
+            PlayerAvatar(
+                playerName = leader.playerName,
+                headshotUrl = leader.headshotUrl,
+                size = 64.dp
+            )
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -1148,7 +1092,7 @@ private fun LeaderCard(
                     Text(
                         text = leader.category,
                         style = MaterialTheme.typography.labelSmall,
-                        color = primaryColor,
+                        color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Bold
                     )
                     if (leader.teamAbbreviation.isNotBlank()) {
@@ -1195,7 +1139,6 @@ private fun EmptyTabHint(text: String) {
     Surface(
         shape = RoundedCornerShape(26.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f)),
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 6.dp)

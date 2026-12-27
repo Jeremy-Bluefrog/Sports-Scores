@@ -43,12 +43,9 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Leaderboard
-import androidx.compose.material.icons.filled.Newspaper
-import androidx.compose.material.icons.filled.SportsScore
-import androidx.compose.material.icons.outlined.Leaderboard
-import androidx.compose.material.icons.outlined.Newspaper
-import androidx.compose.material.icons.outlined.SportsScore
+import androidx.compose.material.icons.rounded.Leaderboard
+import androidx.compose.material.icons.rounded.Newspaper
+import androidx.compose.material.icons.rounded.SportsScore
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -65,11 +62,13 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -106,9 +105,9 @@ enum class MainTab(
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector
 ) {
-    SCORES("scores", Icons.Filled.SportsScore, Icons.Outlined.SportsScore),
-    STANDINGS("standings", Icons.Filled.Leaderboard, Icons.Outlined.Leaderboard),
-    NEWS("news", Icons.Filled.Newspaper, Icons.Outlined.Newspaper);
+    SCORES("scores", Icons.Rounded.SportsScore, Icons.Rounded.SportsScore),
+    STANDINGS("standings", Icons.Rounded.Leaderboard, Icons.Rounded.Leaderboard),
+    NEWS("news", Icons.Rounded.Newspaper, Icons.Rounded.Newspaper);
 
     fun label(strings: AppStrings): String = when (this) {
         SCORES -> strings.navScores
@@ -204,6 +203,7 @@ private fun PulseSportAppRoot(
     val activeVideo by viewModel.activeVideo.collectAsStateWithLifecycle()
 
     var currentTab by rememberSaveable { mutableStateOf(MainTab.SCORES) }
+    val haptic = LocalHapticFeedback.current
     var openMatchId by rememberSaveable { mutableStateOf<String?>(null) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
 
@@ -287,7 +287,7 @@ private fun PulseSportAppRoot(
                             val tabLabel = tab.label(strings)
                             NavigationRailItem(
                                 selected = selected,
-                                onClick = { currentTab = tab },
+                                onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); currentTab = tab },
                                 icon = {
                                     TabIconWithBadge(
                                         tab = tab,
@@ -324,16 +324,8 @@ private fun PulseSportAppRoot(
                             AnimatedContent(
                                 targetState = rootKey,
                                 transitionSpec = {
-                                    val spatialSpec = motionScheme.defaultSpatialSpec<IntOffset>()
-                                    val effectsSpec = motionScheme.defaultEffectsSpec<Float>()
-                                    if (targetState != "tabs") {
-                                        (slideInHorizontally(spatialSpec) { it / 4 } + fadeIn(effectsSpec))
-                                            .togetherWith(fadeOut(effectsSpec))
-                                    } else {
-                                        fadeIn(effectsSpec).togetherWith(
-                                            slideOutHorizontally(spatialSpec) { it / 4 } + fadeOut(effectsSpec)
-                                        )
-                                    }
+                                    fadeIn(androidx.compose.animation.core.tween(120))
+                                        .togetherWith(fadeOut(androidx.compose.animation.core.tween(90)))
                                 },
                                 label = "root_navigation"
                             ) { key ->
@@ -465,7 +457,7 @@ private fun PulseSportAppRoot(
                         ExpressiveFloatingNavBar(
                             currentTab = currentTab,
                             liveMatchesCount = liveMatchesCount,
-                            onSelect = { currentTab = it },
+                            onSelect = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); currentTab = it },
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .navigationBarsPadding()
@@ -512,7 +504,7 @@ private fun ExpressiveFloatingNavBar(
                 val tabLabel = tab.label(strings)
                 val pillColor by animateColorAsState(
                     targetValue = if (selected) {
-                        MaterialTheme.colorScheme.primaryContainer
+                        MaterialTheme.colorScheme.primary
                     } else {
                         Color.Transparent
                     },
@@ -521,7 +513,7 @@ private fun ExpressiveFloatingNavBar(
                 )
                 val iconTint by animateColorAsState(
                     targetValue = if (selected) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
+                        MaterialTheme.colorScheme.onPrimary
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
@@ -532,8 +524,8 @@ private fun ExpressiveFloatingNavBar(
 
                 Box(
                     modifier = Modifier
-                        .height(48.dp)
-                        .widthIn(min = 48.dp)
+                        .height(54.dp)
+                        .widthIn(min = 54.dp)
                         .clip(CircleShape)
                         .background(pillColor)
                         .selectable(
@@ -565,7 +557,7 @@ private fun ExpressiveFloatingNavBar(
                                 Text(
                                     text = tabLabel,
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    color = MaterialTheme.colorScheme.onPrimary,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Clip
@@ -595,7 +587,7 @@ private fun TabIconWithBadge(
                 imageVector = icon,
                 contentDescription = label,
                 tint = tint,
-                modifier = Modifier.size(21.dp)
+                modifier = Modifier.size(23.dp)
             )
             Box(
                 modifier = Modifier
@@ -614,7 +606,7 @@ private fun TabIconWithBadge(
             imageVector = icon,
             contentDescription = label,
             tint = tint,
-            modifier = Modifier.size(21.dp)
+            modifier = Modifier.size(23.dp)
         )
     }
 }

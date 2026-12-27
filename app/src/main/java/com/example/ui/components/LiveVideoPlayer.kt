@@ -31,9 +31,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -160,7 +160,6 @@ fun LiveVideoPlayerCard(
                     Surface(
                         shape = CircleShape,
                         color = Color.White.copy(alpha = 0.14f),
-                        border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.25f)),
                         modifier = Modifier.size(52.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -224,7 +223,6 @@ fun LiveVideoPlayerCard(
             Surface(
                 shape = CircleShape,
                 color = Color(0x99090D16),
-                border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.22f))
             ) {
                 IconButton(
                     onClick = onClose,

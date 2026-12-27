@@ -14,7 +14,6 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
-import com.example.data.model.AlertSettings
 import com.example.data.model.AlertType
 import com.example.data.model.ScoreAlertEvent
 

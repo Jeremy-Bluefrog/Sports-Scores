@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,22 +36,21 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.Pool
-import androidx.compose.material.icons.filled.SportsBaseball
-import androidx.compose.material.icons.filled.SportsBasketball
-import androidx.compose.material.icons.filled.SportsFootball
-import androidx.compose.material.icons.filled.SportsGolf
-import androidx.compose.material.icons.filled.SportsHockey
-import androidx.compose.material.icons.filled.SportsMma
-import androidx.compose.material.icons.filled.SportsMotorsports
-import androidx.compose.material.icons.filled.SportsRugby
-import androidx.compose.material.icons.filled.SportsSoccer
-import androidx.compose.material.icons.filled.SportsTennis
-import androidx.compose.material.icons.filled.SportsVolleyball
-import androidx.compose.material.icons.filled.Stadium
-import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Pool
+import androidx.compose.material.icons.rounded.SportsBaseball
+import androidx.compose.material.icons.rounded.SportsBasketball
+import androidx.compose.material.icons.rounded.SportsFootball
+import androidx.compose.material.icons.rounded.SportsGolf
+import androidx.compose.material.icons.rounded.SportsHockey
+import androidx.compose.material.icons.rounded.SportsMma
+import androidx.compose.material.icons.rounded.SportsMotorsports
+import androidx.compose.material.icons.rounded.SportsRugby
+import androidx.compose.material.icons.rounded.SportsSoccer
+import androidx.compose.material.icons.rounded.SportsTennis
+import androidx.compose.material.icons.rounded.SportsVolleyball
+import androidx.compose.material.icons.rounded.Stadium
+import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.PlayCircleFilled
 import androidx.compose.material.icons.rounded.Settings
@@ -68,9 +66,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -109,24 +108,24 @@ import com.example.ui.theme.ScoreDisplayLarge
 import com.example.ui.theme.ScoreDisplayMedium
 
 fun leagueIcon(league: SportLeague): ImageVector = when (league.category) {
-    SportCategory.ALL -> Icons.Filled.Stadium
-    SportCategory.BASKETBALL -> Icons.Filled.SportsBasketball
-    SportCategory.SOCCER -> Icons.Filled.SportsSoccer
-    SportCategory.BASEBALL -> Icons.Filled.SportsBaseball
-    SportCategory.FOOTBALL -> Icons.Filled.SportsFootball
-    SportCategory.HOCKEY -> Icons.Filled.SportsHockey
-    SportCategory.TENNIS -> Icons.Filled.SportsTennis
-    SportCategory.GOLF -> Icons.Filled.SportsGolf
-    SportCategory.MMA -> Icons.Filled.SportsMma
-    SportCategory.RACING -> Icons.Filled.SportsMotorsports
-    SportCategory.VOLLEYBALL -> Icons.Filled.SportsVolleyball
-    SportCategory.RUGBY -> Icons.Filled.SportsRugby
-    SportCategory.AQUATICS -> Icons.Filled.Pool
+    SportCategory.ALL -> Icons.Rounded.Stadium
+    SportCategory.BASKETBALL -> Icons.Rounded.SportsBasketball
+    SportCategory.SOCCER -> Icons.Rounded.SportsSoccer
+    SportCategory.BASEBALL -> Icons.Rounded.SportsBaseball
+    SportCategory.FOOTBALL -> Icons.Rounded.SportsFootball
+    SportCategory.HOCKEY -> Icons.Rounded.SportsHockey
+    SportCategory.TENNIS -> Icons.Rounded.SportsTennis
+    SportCategory.GOLF -> Icons.Rounded.SportsGolf
+    SportCategory.MMA -> Icons.Rounded.SportsMma
+    SportCategory.RACING -> Icons.Rounded.SportsMotorsports
+    SportCategory.VOLLEYBALL -> Icons.Rounded.SportsVolleyball
+    SportCategory.RUGBY -> Icons.Rounded.SportsRugby
+    SportCategory.AQUATICS -> Icons.Rounded.Pool
 }
 
 fun segmentedListItemShape(index: Int, count: Int): RoundedCornerShape {
-    val outer = 24.dp
-    val inner = 6.dp
+    val outer = 28.dp
+    val inner = 8.dp
     return when {
         count <= 1 -> RoundedCornerShape(outer)
         index == 0 -> RoundedCornerShape(topStart = outer, topEnd = outer, bottomStart = inner, bottomEnd = inner)
@@ -192,7 +191,10 @@ fun TeamLogoBadge(
             val request = remember(activeUrl, context) {
                 ImageRequest.Builder(context)
                     .data(activeUrl)
+                    .size(160)
                     .crossfade(true)
+                    .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
+                    .diskCachePolicy(coil.request.CachePolicy.ENABLED)
                     .build()
             }
             AsyncImage(
@@ -221,6 +223,62 @@ fun TeamLogoBadge(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun PlayerAvatar(
+    playerName: String,
+    headshotUrl: String?,
+    size: Dp = 56.dp,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    var failed by remember(headshotUrl) { mutableStateOf(false) }
+    val initials = remember(playerName) {
+        playerName.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+            .take(2).joinToString("") { it.first().uppercase() }.ifBlank { "?" }
+    }
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        modifier = modifier.size(size)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            MaterialTheme.colorScheme.primaryContainer,
+                            MaterialTheme.colorScheme.secondaryContainer
+                        )
+                    )
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            if (!headshotUrl.isNullOrBlank() && !failed) {
+                val request = remember(headshotUrl, context) {
+                    ImageRequest.Builder(context).data(headshotUrl).size(256).crossfade(true).memoryCachePolicy(coil.request.CachePolicy.ENABLED).diskCachePolicy(coil.request.CachePolicy.ENABLED).build()
+                }
+                AsyncImage(
+                    model = request,
+                    contentDescription = playerName,
+                    onError = { failed = true },
+                    alignment = Alignment.TopCenter,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+            } else {
+                Text(
+                    text = initials,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                     maxLines = 1
                 )
             }
@@ -263,7 +321,7 @@ fun PulsingLivePill(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        PulsingLiveDot(size = 6.dp, color = liveColor)
+        Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(liveColor))
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
@@ -280,9 +338,20 @@ fun RollingScoreText(
     scoreText: String,
     isLeading: Boolean,
     isHero: Boolean = false,
+    animate: Boolean = true,
     color: Color = if (isLeading) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
     modifier: Modifier = Modifier
 ) {
+    if (!animate) {
+        Text(
+            text = scoreText,
+            style = if (isHero) ScoreDisplayLarge else ScoreDisplayMedium,
+            color = color,
+            maxLines = 1,
+            modifier = modifier
+        )
+        return
+    }
     val motion = MaterialTheme.motionScheme
     AnimatedContent(
         targetState = scoreText,
@@ -430,7 +499,7 @@ fun LeagueFilterRow(
                     selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
                     selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary
                 ),
-                modifier = Modifier.testTag("league_chip_${league.id}")
+                modifier = Modifier.height(42.dp).testTag("league_chip_${league.id}")
             )
         }
     }
@@ -482,11 +551,7 @@ fun FeaturedLiveHeroCard(
             .testTag("featured_hero_card_${match.id}"),
         shape = RoundedCornerShape(28.dp),
         color = surfaceBase,
-        tonalElevation = if (isLive) 3.dp else 1.dp,
-        border = BorderStroke(
-            width = if (isLive) 1.dp else 0.75.dp,
-            color = if (isLive) primary.copy(alpha = 0.28f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
-        )
+        tonalElevation = if (isLive) 3.dp else 1.dp
     ) {
         Box(
             modifier = Modifier
@@ -648,7 +713,7 @@ fun FeaturedLiveHeroCard(
                     .testTag("hero_follow_button")
             ) {
                 Icon(
-                    imageVector = if (isFollowed) Icons.Filled.NotificationsActive else Icons.Outlined.NotificationsNone,
+                    imageVector = if (isFollowed) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsNone,
                     contentDescription = if (isFollowed) appStrings.removeFollowCd else appStrings.addFollowCd,
                     tint = if (isFollowed) primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(20.dp)
@@ -689,7 +754,6 @@ private fun HeroTeamColumn(
             Surface(
                 shape = CircleShape,
                 color = accent.copy(alpha = 0.14f),
-                border = BorderStroke(1.25.dp, accent.copy(alpha = 0.38f)),
                 modifier = Modifier.size(48.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -743,15 +807,7 @@ fun MatchScoreCard(
             .sharedMatchBounds(MatchSharedElementKey(match.id, MatchSharedElementPart.CARD))
             .testTag("match_card_${match.id}"),
         shape = shape,
-        color = if (isLive) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(
-            width = if (isLive) 0.75.dp else 0.5.dp,
-            color = if (isLive) {
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
-            } else {
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.18f)
-            }
-        )
+        color = if (isLive) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainer
     ) {
         Box(
             modifier = Modifier
@@ -762,9 +818,9 @@ fun MatchScoreCard(
                             drawRect(
                                 brush = Brush.horizontalGradient(
                                     colors = listOf(
-                                        awayAccent.copy(alpha = 0.065f),
+                                        awayAccent.copy(alpha = 0.12f),
                                         Color.Transparent,
-                                        homeAccent.copy(alpha = 0.065f)
+                                        homeAccent.copy(alpha = 0.12f)
                                     )
                                 )
                             )
@@ -777,8 +833,8 @@ fun MatchScoreCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 11.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -915,7 +971,7 @@ fun MatchScoreCard(
                     .testTag("follow_btn_${match.id}")
             ) {
                 Icon(
-                    imageVector = if (isFollowed) Icons.Filled.NotificationsActive else Icons.Outlined.NotificationsNone,
+                    imageVector = if (isFollowed) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsNone,
                     contentDescription = if (isFollowed) appStrings.removeFollowCd else appStrings.addFollowCd,
                     tint = if (isFollowed) {
                         MaterialTheme.colorScheme.primary
@@ -953,7 +1009,7 @@ private fun TeamScoreLine(
         ) {
             TeamLogoBadge(
                 team = team,
-                size = 28.dp,
+                size = 34.dp,
                 modifier = logoModifier.alpha(if (status == MatchStatus.FINAL && !isLeading && !isTied) 0.58f else 1f)
             )
             Row(
@@ -1010,6 +1066,7 @@ private fun TeamScoreLine(
                     RollingScoreText(
                         scoreText = team.scoreText,
                         isLeading = isLeading || isTied,
+                        animate = false,
                         color = when {
                             status == MatchStatus.LIVE && isLeading -> MaterialTheme.colorScheme.primary
                             status == MatchStatus.LIVE && isTied -> MaterialTheme.colorScheme.onSurface
@@ -1045,7 +1102,6 @@ fun MomentumSparkline(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(26.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f))
     ) {
         Column(
             modifier = Modifier.padding(16.dp),

@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -61,7 +62,6 @@ import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -80,10 +80,10 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,7 +97,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -113,6 +115,7 @@ import com.example.data.model.FollowedMatch
 import com.example.data.model.MatchItem
 import com.example.data.model.MatchStatus
 import com.example.data.model.SportLeague
+import com.example.ui.components.FeaturedLiveHeroCard
 import com.example.ui.components.LeagueFilterRow
 import com.example.ui.components.MatchScoreCard
 import com.example.ui.components.PulsingLiveDot
@@ -154,12 +157,14 @@ fun ScoresScreen(
     onOpenSettings: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val haptic = LocalHapticFeedback.current
     val strings = appStrings
     var searchExpanded by remember { mutableStateOf(false) }
     var showSportsSheet by remember { mutableStateOf(false) }
     val followedIds = remember(followedMatches) { followedMatches.map { it.matchId }.toSet() }
     val ambientPrimary = MaterialTheme.colorScheme.primary
     val ambientSecondary = MaterialTheme.colorScheme.secondary
+    val ambientTertiary = MaterialTheme.colorScheme.tertiary
 
     val matchStats by remember(state.matches) {
         derivedStateOf {
@@ -239,16 +244,23 @@ fun ScoresScreen(
             .drawBehind {
                 drawRect(
                     brush = Brush.radialGradient(
-                        colors = listOf(ambientPrimary.copy(alpha = 0.08f), Color.Transparent),
+                        colors = listOf(ambientPrimary.copy(alpha = 0.14f), Color.Transparent),
                         center = Offset(size.width * 0.2f, 0f),
                         radius = size.width * 0.85f
                     )
                 )
                 drawRect(
                     brush = Brush.radialGradient(
-                        colors = listOf(ambientSecondary.copy(alpha = 0.045f), Color.Transparent),
+                        colors = listOf(ambientSecondary.copy(alpha = 0.09f), Color.Transparent),
                         center = Offset(size.width * 0.88f, size.height * 0.14f),
                         radius = size.width * 0.7f
+                    )
+                )
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(ambientTertiary.copy(alpha = 0.07f), Color.Transparent),
+                        center = Offset(size.width * 0.55f, size.height * 0.42f),
+                        radius = size.width * 0.9f
                     )
                 )
             }
@@ -277,8 +289,8 @@ fun ScoresScreen(
                 ) {
                     Text(
                         text = strings.appName,
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.displaySmall,
+                        fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onBackground,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -326,7 +338,9 @@ fun ScoresScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier
                             .clip(CircleShape)
-                            .clickable(onClickLabel = strings.refresh) { onRefresh() }
+                            .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f))
+                            .clickable(onClickLabel = strings.refresh) { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onRefresh() }
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
                             .testTag("scores_refresh_button")
                     ) {
                         if (liveCount > 0) {
@@ -461,7 +475,7 @@ fun ScoresScreen(
                 state = mainListState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(top = 0.dp, bottom = navBarBottom + 92.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 item(key = "date_switcher") {
                     DateSwitcherStrip(
@@ -553,7 +567,6 @@ fun ScoresScreen(
                                 shape = segmentedListItemShape(idx, liveList.size),
                                 modifier = Modifier
                                     .padding(horizontal = 16.dp)
-                                    .animateItem()
                             )
                         }
                     }
@@ -577,7 +590,6 @@ fun ScoresScreen(
                                 shape = segmentedListItemShape(idx, upcomingList.size),
                                 modifier = Modifier
                                     .padding(horizontal = 16.dp)
-                                    .animateItem()
                             )
                         }
                     }
@@ -601,7 +613,6 @@ fun ScoresScreen(
                                 shape = segmentedListItemShape(idx, finalList.size),
                                 modifier = Modifier
                                     .padding(horizontal = 16.dp)
-                                    .animateItem()
                             )
                         }
                     }
@@ -783,7 +794,7 @@ private fun DateSwitcherStrip(
             state = listState,
             modifier = Modifier
                 .weight(1f)
-                .height(48.dp)
+                .height(56.dp)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.surfaceContainer),
             contentPadding = PaddingValues(horizontal = 8.dp),
@@ -804,12 +815,12 @@ private fun DateSwitcherStrip(
                     }
                 }
                 val bgColor by animateColorAsState(
-                    targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                    targetValue = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
                     label = "date_chip_bg"
                 )
                 Box(
                     modifier = Modifier
-                        .height(36.dp)
+                        .height(42.dp)
                         .clip(CircleShape)
                         .background(bgColor)
                         .clickable(role = Role.Tab) {
@@ -821,16 +832,16 @@ private fun DateSwitcherStrip(
                                 }
                             }
                         }
-                        .padding(horizontal = 14.dp)
+                        .padding(horizontal = 16.dp)
                         .testTag("date_pill_$offset"),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = label,
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelLarge,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         color = if (selected) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
+                            MaterialTheme.colorScheme.onPrimary
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
@@ -929,17 +940,23 @@ private fun SectionLabelHeader(
             }
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.ExtraBold
             )
         }
-        Text(
-            text = badge,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = if (isLive) liveColor else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
-        )
+        Surface(
+            shape = CircleShape,
+            color = if (isLive) liveColor.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceContainerHigh
+        ) {
+            Text(
+                text = badge,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = if (isLive) liveColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+            )
+        }
     }
 }
 
@@ -1036,7 +1053,6 @@ private fun EmptyOrErrorBlock(
     Surface(
         shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)),
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 12.dp)
@@ -1055,7 +1071,6 @@ private fun EmptyOrErrorBlock(
                 Surface(
                     shape = CircleShape,
                     color = Color(0xFF090D16),
-                    border = BorderStroke(1.25.dp, primary.copy(alpha = 0.28f)),
                     modifier = Modifier.size(116.dp)
                 ) {
                     AsyncImage(

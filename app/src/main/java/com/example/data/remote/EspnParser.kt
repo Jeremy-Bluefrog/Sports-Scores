@@ -459,6 +459,14 @@ object EspnParser {
         val rawStr = athlete.opt("headshot") as? String
         if (!rawStr.isNullOrBlank() && rawStr.startsWith("https://")) return rawStr
 
+        val images = athlete.optJSONArray("images")
+        if (images != null) {
+            for (i in 0 until images.length()) {
+                val href = images.optJSONObject(i)?.optString("href")?.takeIf { it.startsWith("https://") }
+                if (href != null) return href
+            }
+        }
+
         val athleteId = athlete.optString("id").trim()
         if (athleteId.isNotEmpty() && athleteId.all { it.isDigit() } && league != null) {
             val bucket = when (league) {
@@ -476,6 +484,17 @@ object EspnParser {
                 SportLeague.LALIGA, SportLeague.SERIEA, SportLeague.BUNDESLIGA,
                 SportLeague.LIGUE1, SportLeague.EREDIVISIE, SportLeague.PRIMEIRA,
                 SportLeague.MLS, SportLeague.LIGAMX, SportLeague.NWSL -> "soccer"
+                SportLeague.ATP, SportLeague.WTA -> "tennis"
+                SportLeague.F1 -> "f1"
+                SportLeague.INDYCAR -> "indycar"
+                SportLeague.NASCAR -> "nascar"
+                SportLeague.COLLEGE_BASEBALL -> "college-baseball"
+                SportLeague.COLLEGE_HOCKEY -> "mens-college-hockey"
+                SportLeague.NCAAM_VB -> "mens-college-volleyball"
+                SportLeague.NCAAW_VB -> "womens-college-volleyball"
+                SportLeague.NRL -> "rugby-league"
+                SportLeague.NCAAM_WP -> "mens-college-water-polo"
+                SportLeague.NCAAW_WP -> "womens-college-water-polo"
                 else -> null
             }
             if (bucket != null) {
