@@ -326,9 +326,13 @@ fun ScoresScreen(
                 upcomingList.isNotEmpty() -> upcomingList
                 else -> finalList
             }
-            pool.take(5)
+            pool.take(1)
         }
     }
+    val featuredIds = remember(featuredMatches) { featuredMatches.map { it.id }.toSet() }
+    val displayLiveList = remember(liveList, featuredIds) { liveList.filter { it.id !in featuredIds } }
+    val displayUpcomingList = remember(upcomingList, featuredIds) { upcomingList.filter { it.id !in featuredIds } }
+    val displayFinalList = remember(finalList, featuredIds) { finalList.filter { it.id !in featuredIds } }
 
     LaunchedEffect(state.selectedDateOffset, state.selectedLeague) {
         if (mainListState.firstVisibleItemIndex > 1) {
@@ -552,22 +556,22 @@ fun ScoresScreen(
                         )
                     }
                 } else {
-                    if (liveList.isNotEmpty()) {
+                    if (displayLiveList.isNotEmpty()) {
                         item(key = "header_live", contentType = "section_header") {
                             SectionLabelHeader(
                                 title = strings.sectionLive,
-                                badge = "${liveList.size}",
+                                badge = "${displayLiveList.size}",
                                 isLive = true,
                                 modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
                             )
                         }
-                        itemsIndexed(liveList, key = { _, m -> m.id }, contentType = { _, _ -> "match_card" }) { idx, match ->
+                        itemsIndexed(displayLiveList, key = { _, m -> m.id }, contentType = { _, _ -> "match_card" }) { idx, match ->
                             MatchScoreCard(
                                 match = match,
                                 isFollowed = match.id in followedIds,
                                 onClick = { onOpenMatch(match.id) },
                                 onToggleFollow = { onToggleFollow(match) },
-                                shape = segmentedListItemShape(idx, liveList.size),
+                                shape = segmentedListItemShape(idx, displayLiveList.size),
                                 favoriteTeamKeys = favTeamKeys,
                                 hideSpoilers = hideSpoilers,
                                 hideOdds = hideOdds,
@@ -578,23 +582,23 @@ fun ScoresScreen(
                         }
                     }
 
-                    if (upcomingList.isNotEmpty()) {
+                    if (displayUpcomingList.isNotEmpty()) {
                         item(key = "header_upcoming", contentType = "section_header") {
                             SectionLabelHeader(
                                 title = strings.sectionUpcoming,
-                                badge = "${upcomingList.size}",
+                                badge = "${displayUpcomingList.size}",
                                 isLive = false,
                                 sectionIcon = Icons.Rounded.Schedule,
-                                modifier = Modifier.padding(top = if (liveList.isNotEmpty()) 12.dp else 4.dp, bottom = 2.dp)
+                                modifier = Modifier.padding(top = if (displayLiveList.isNotEmpty()) 12.dp else 4.dp, bottom = 2.dp)
                             )
                         }
-                        itemsIndexed(upcomingList, key = { _, m -> m.id }, contentType = { _, _ -> "match_card" }) { idx, match ->
+                        itemsIndexed(displayUpcomingList, key = { _, m -> m.id }, contentType = { _, _ -> "match_card" }) { idx, match ->
                             MatchScoreCard(
                                 match = match,
                                 isFollowed = match.id in followedIds,
                                 onClick = { onOpenMatch(match.id) },
                                 onToggleFollow = { onToggleFollow(match) },
-                                shape = segmentedListItemShape(idx, upcomingList.size),
+                                shape = segmentedListItemShape(idx, displayUpcomingList.size),
                                 favoriteTeamKeys = favTeamKeys,
                                 hideSpoilers = hideSpoilers,
                                 hideOdds = hideOdds,
@@ -605,23 +609,23 @@ fun ScoresScreen(
                         }
                     }
 
-                    if (finalList.isNotEmpty()) {
+                    if (displayFinalList.isNotEmpty()) {
                         item(key = "header_final", contentType = "section_header") {
                             SectionLabelHeader(
                                 title = strings.sectionFinal,
-                                badge = "${finalList.size}",
+                                badge = "${displayFinalList.size}",
                                 isLive = false,
                                 sectionIcon = Icons.Rounded.CheckCircleOutline,
-                                modifier = Modifier.padding(top = if (liveList.isNotEmpty() || upcomingList.isNotEmpty()) 12.dp else 4.dp, bottom = 2.dp)
+                                modifier = Modifier.padding(top = if (displayLiveList.isNotEmpty() || displayUpcomingList.isNotEmpty()) 12.dp else 4.dp, bottom = 2.dp)
                             )
                         }
-                        itemsIndexed(finalList, key = { _, m -> m.id }, contentType = { _, _ -> "match_card" }) { idx, match ->
+                        itemsIndexed(displayFinalList, key = { _, m -> m.id }, contentType = { _, _ -> "match_card" }) { idx, match ->
                             MatchScoreCard(
                                 match = match,
                                 isFollowed = match.id in followedIds,
                                 onClick = { onOpenMatch(match.id) },
                                 onToggleFollow = { onToggleFollow(match) },
-                                shape = segmentedListItemShape(idx, finalList.size),
+                                shape = segmentedListItemShape(idx, displayFinalList.size),
                                 favoriteTeamKeys = favTeamKeys,
                                 hideSpoilers = hideSpoilers,
                                 hideOdds = hideOdds,

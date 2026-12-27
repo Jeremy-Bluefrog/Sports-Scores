@@ -12,10 +12,12 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
@@ -27,10 +29,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -78,6 +82,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -91,8 +96,13 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -100,6 +110,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.lerp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.model.GameLeader
@@ -113,8 +128,6 @@ import com.example.data.model.TeamInfo
 import com.example.data.model.TeamStatRow
 import com.example.data.model.UserMatchPick
 import com.example.ui.components.LiveVideoPlayerCard
-import com.example.ui.components.MatchSharedElementKey
-import com.example.ui.components.MatchSharedElementPart
 import com.example.ui.components.PlayerAvatar
 import com.example.ui.components.PredictiveBackContainer
 import com.example.ui.components.PredictiveBackGestureController
@@ -125,20 +138,24 @@ import com.example.ui.components.TeamLogoBadge
 import com.example.ui.components.leagueIcon
 import com.example.ui.components.readableTeamAccent
 import com.example.ui.components.segmentedListItemShape
-import com.example.ui.components.sharedMatchBounds
-import com.example.ui.components.sharedMatchElement
 import com.example.ui.i18n.appStrings
 import com.example.ui.i18n.localizedDisplayName
 import com.example.ui.theme.ClockMonoStyle
+import com.example.ui.theme.ScoreDisplayLarge
 import com.example.ui.viewmodel.MatchDetailUiState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.graphicsLayer
 import com.example.util.CalendarIntentHelper
 import androidx.compose.material3.minimumInteractiveComponentSize
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -205,289 +222,154 @@ fun MatchDetailScreen(
         enabled = enableInternalPredictiveBack && activeVideo == null,
         modifier = modifier
     ) {
-    Column(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .drawBehind {
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(screenAwayGlow.copy(alpha = 0.12f), Color.Transparent),
-                        center = Offset(size.width * 0.12f, size.height * 0.08f),
-                        radius = size.width * 0.72f
-                    )
-                )
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(screenHomeGlow.copy(alpha = 0.12f), Color.Transparent),
-                        center = Offset(size.width * 0.88f, size.height * 0.08f),
-                        radius = size.width * 0.72f
-                    )
-                )
-            }
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 760.dp)
-                .align(Alignment.CenterHorizontally)
-                .statusBarsPadding()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            FilledTonalIconButton(
-                onClick = onBack,
-                modifier = Modifier.testTag("detail_back_button")
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = strings.back
-                )
-            }
-            if (match != null) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Icon(
-                            imageVector = leagueIcon(match.league),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = match.league.localizedDisplayName(strings.language),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (match != null) {
-                    if (match.status == MatchStatus.UPCOMING) {
-                        FilledTonalIconButton(
-                            onClick = {
-                                CalendarIntentHelper.addMatchReminder(
-                                    context = context,
-                                    title = "${match.awayTeam.shortName} vs ${match.homeTeam.shortName}",
-                                    description = "${match.league.localizedDisplayName(strings.language)} · ${match.statusDetail}",
-                                    location = match.venue,
-                                    startTimeMillis = match.startTimeMillis,
-                                    reminderLeadMinutes = reminderLeadMinutes
-                                )
-                            },
-                            modifier = Modifier.testTag("detail_calendar_button")
-                        ) {
-                            Icon(Icons.Rounded.Event, contentDescription = "加入行事曆提醒", modifier = Modifier.size(20.dp))
-                        }
-                    }
-                    if (match.status != MatchStatus.FINAL) {
-                        FilledTonalIconToggleButton(
-                            checked = isPinnedLive,
-                            onCheckedChange = { onTogglePinLive(match) },
-                            modifier = Modifier.testTag("detail_pin_live_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PushPin,
-                                contentDescription = if (isPinnedLive) "取消釘選即時賽況" else "釘選即時賽況通知",
-                                modifier = Modifier.size(19.dp)
-                            )
-                        }
-                    }
-                    FilledTonalIconButton(
-                        onClick = {
-                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(
-                                    Intent.EXTRA_TEXT,
-                                    "${strings.shareScorePrefix}${match.awayTeam.shortName} ${match.awayTeam.scoreText} - ${match.homeTeam.scoreText} ${match.homeTeam.shortName} (${match.statusDetail})"
-                                )
-                            }
-                            runCatching { context.startActivity(Intent.createChooser(sendIntent, strings.shareScoreChooser)) }
-                        },
-                        modifier = Modifier.testTag("detail_share_button")
-                    ) {
-                        Icon(Icons.Rounded.Share, contentDescription = strings.shareScoreCd, modifier = Modifier.size(20.dp))
-                    }
-                    FilledTonalIconToggleButton(
-                        checked = isFollowed,
-                        onCheckedChange = { onToggleFollow(match) },
-                        modifier = Modifier.testTag("detail_follow_button")
-                    ) {
-                        Icon(
-                            imageVector = if (isFollowed) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsNone,
-                            contentDescription = if (isFollowed) strings.removeFollowCd else strings.addFollowCd,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-            }
-        }
-
         if (match == null) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                if (state.isLoading) {
-                    ContainedLoadingIndicator(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        indicatorColor = MaterialTheme.colorScheme.primary
-                    )
-                } else {
-                    Text(
-                        text = state.errorMessage ?: strings.cannotLoadMatchDetail,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawBehind {
+                        drawRect(
+                            brush = Brush.radialGradient(
+                                colors = listOf(screenAwayGlow.copy(alpha = 0.12f), Color.Transparent),
+                                center = Offset(size.width * 0.12f, size.height * 0.08f),
+                                radius = size.width * 0.72f
+                            )
+                        )
+                        drawRect(
+                            brush = Brush.radialGradient(
+                                colors = listOf(screenHomeGlow.copy(alpha = 0.12f), Color.Transparent),
+                                center = Offset(size.width * 0.88f, size.height * 0.08f),
+                                radius = size.width * 0.72f
+                            )
+                        )
+                    }
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 760.dp)
+                        .align(Alignment.CenterHorizontally)
+                        .statusBarsPadding()
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilledTonalIconButton(
+                        onClick = onBack,
+                        modifier = Modifier.testTag("detail_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = strings.back
+                        )
+                    }
+                }
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    if (state.isLoading) {
+                        ContainedLoadingIndicator(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            indicatorColor = MaterialTheme.colorScheme.primary
+                        )
+                    } else {
+                        Text(
+                            text = state.errorMessage ?: strings.cannotLoadMatchDetail,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
-            return@Column
+            return@BoxWithConstraints
         }
 
         val awayColor = readableTeamAccent(match.awayTeam.colorHex, MaterialTheme.colorScheme.secondary)
         val homeColor = readableTeamAccent(match.homeTeam.colorHex, MaterialTheme.colorScheme.primary)
         val awayIsFav = "${match.league.id}_${match.awayTeam.id}" in favoriteTeamKeys
         val homeIsFav = "${match.league.id}_${match.homeTeam.id}" in favoriteTeamKeys
+        val awayLeads = match.awayTeam.score >= match.homeTeam.score
+        val homeLeads = match.homeTeam.score >= match.awayTeam.score
         val leadingAccent = if (match.awayTeam.score > match.homeTeam.score) awayColor else homeColor
-        val surfaceBase = MaterialTheme.colorScheme.surfaceContainerHigh
+        val bgColor = MaterialTheme.colorScheme.background
 
-        // Dual-tone team-branded scoreboard hero (tonal surface, no border)
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 760.dp)
-                .align(Alignment.CenterHorizontally)
-                .padding(horizontal = 16.dp)
-                .sharedMatchBounds(MatchSharedElementKey(match.id, MatchSharedElementPart.CARD)),
-            shape = RoundedCornerShape(32.dp),
-            color = surfaceBase,
-            tonalElevation = 4.dp,
-            shadowElevation = 2.dp
-        ) {
-            Box(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(
-                                    awayColor.copy(alpha = 0.38f),
-                                    surfaceBase.copy(alpha = 0.55f),
-                                    homeColor.copy(alpha = 0.38f)
+        val density = LocalDensity.current
+        val statusBarTopDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val hasLinescores = match.awayTeam.linescores.isNotEmpty() && match.homeTeam.linescores.isNotEmpty()
+        val minExpandedContentDp = if (hasLinescores) 388.dp else 318.dp
+        val expandedHeroHeightDp = maxOf(
+            maxHeight * 0.46f,
+            statusBarTopDp + minExpandedContentDp
+        ).coerceAtMost(maxHeight * 0.56f)
+        val collapsedHeroHeightDp = statusBarTopDp + 128.dp
+        val maxCollapsePx = with(density) { (expandedHeroHeightDp - collapsedHeroHeightDp).coerceAtLeast(1.dp).toPx() }
+
+        val collapseAnim = remember(match.id) { Animatable(0f) }
+        var heroCollapsePx by remember(match.id) { mutableFloatStateOf(0f) }
+        val collapseScope = rememberCoroutineScope()
+        var settleJob by remember(match.id) { mutableStateOf<Job?>(null) }
+        val collapseFraction by remember(match.id, maxCollapsePx) {
+            derivedStateOf<Float> { (heroCollapsePx / maxCollapsePx).coerceIn(0f, 1f) }
+        }
+        val currentHeroHeightDp by remember(match.id, maxCollapsePx, expandedHeroHeightDp, collapsedHeroHeightDp) {
+            derivedStateOf<Dp> { lerp(expandedHeroHeightDp, collapsedHeroHeightDp, collapseFraction) }
+        }
+
+        val nestedScrollConnection = remember(match.id, maxCollapsePx) {
+            object : NestedScrollConnection {
+                override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                    if (available.y < 0f && heroCollapsePx < maxCollapsePx) {
+                        settleJob?.cancel()
+                        val delta = -available.y
+                        val next = (heroCollapsePx + delta).coerceIn(0f, maxCollapsePx)
+                        val consumed = next - heroCollapsePx
+                        heroCollapsePx = next
+                        return Offset(0f, -consumed)
+                    }
+                    return Offset.Zero
+                }
+
+                override fun onPostScroll(
+                    consumed: Offset,
+                    available: Offset,
+                    source: NestedScrollSource
+                ): Offset {
+                    if (available.y > 0f && heroCollapsePx > 0f) {
+                        settleJob?.cancel()
+                        val next = (heroCollapsePx - available.y).coerceIn(0f, maxCollapsePx)
+                        val used = heroCollapsePx - next
+                        heroCollapsePx = next
+                        return Offset(0f, used)
+                    }
+                    return Offset.Zero
+                }
+
+                override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                    if (heroCollapsePx > 1f && heroCollapsePx < maxCollapsePx - 1f) {
+                        val currentFrac = (heroCollapsePx / maxCollapsePx).coerceIn(0f, 1f)
+                        val targetPx = if (available.y < -250f || (available.y <= 250f && currentFrac >= 0.42f)) {
+                            maxCollapsePx
+                        } else {
+                            0f
+                        }
+                        settleJob?.cancel()
+                        settleJob = collapseScope.launch {
+                            collapseAnim.snapTo(heroCollapsePx)
+                            collapseAnim.animateTo(
+                                targetValue = targetPx,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
                                 )
-                            )
-                        )
-                        .padding(22.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                if (match.status == MatchStatus.LIVE) {
-                    PulsingLivePill(label = match.statusDetail)
-                } else {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.7f)
-                    ) {
-                        Text(
-                            text = match.statusDetail,
-                            style = ClockMonoStyle,
-                            color = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                        )
+                            ) {
+                                heroCollapsePx = value
+                            }
+                        }
                     }
-                }
-                if (!match.seriesOrRound.isNullOrBlank()) {
-                    Text(
-                        text = match.seriesOrRound,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    DetailTeamBadge(
-                        team = match.awayTeam,
-                        accent = awayColor,
-                        roleLabel = strings.awayRole,
-                        isFavorite = awayIsFav,
-                        onToggleFavorite = {
-                            onToggleFavoriteTeam(
-                                match.awayTeam.id,
-                                match.league.id,
-                                match.awayTeam.name,
-                                match.awayTeam.abbreviation,
-                                match.awayTeam.logoUrl,
-                                match.awayTeam.colorHex
-                            )
-                        },
-                        logoModifier = Modifier.sharedMatchElement(
-                            MatchSharedElementKey(match.id, MatchSharedElementPart.AWAY_LOGO)
-                        ),
-                        modifier = Modifier.weight(1f)
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.padding(horizontal = 6.dp)
-                    ) {
-                        RollingScoreText(
-                            scoreText = match.awayTeam.scoreText,
-                            isLeading = match.awayTeam.score >= match.homeTeam.score,
-                            isHero = true
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(width = 4.dp, height = 20.dp)
-                                .clip(CircleShape)
-                                .background(leadingAccent.copy(alpha = 0.72f))
-                        )
-                        RollingScoreText(
-                            scoreText = match.homeTeam.scoreText,
-                            isLeading = match.homeTeam.score >= match.awayTeam.score,
-                            isHero = true
-                        )
-                    }
-                    DetailTeamBadge(
-                        team = match.homeTeam,
-                        accent = homeColor,
-                        roleLabel = strings.homeRole,
-                        isFavorite = homeIsFav,
-                        onToggleFavorite = {
-                            onToggleFavoriteTeam(
-                                match.homeTeam.id,
-                                match.league.id,
-                                match.homeTeam.name,
-                                match.homeTeam.abbreviation,
-                                match.homeTeam.logoUrl,
-                                match.homeTeam.colorHex
-                            )
-                        },
-                        logoModifier = Modifier.sharedMatchElement(
-                            MatchSharedElementKey(match.id, MatchSharedElementPart.HOME_LOGO)
-                        ),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                // Quarter / Set / Inning Linescore Strip
-                if (match.awayTeam.linescores.isNotEmpty() && match.homeTeam.linescores.isNotEmpty()) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-                    LinescoreStrip(away = match.awayTeam, home = match.homeTeam)
-                }
+                    return Velocity.Zero
                 }
             }
         }
-
-        Spacer(modifier = Modifier.height(12.dp))
 
         val detailTabs = listOf(
             strings.tabOverview,
@@ -496,87 +378,101 @@ fun MatchDetailScreen(
             if (detail.leaders.isNotEmpty()) "${strings.tabLeaders} ${detail.leaders.size}" else strings.tabLeaders
         )
         val detailTabInteractions = remember { List(detailTabs.size) { MutableInteractionSource() } }
-        ButtonGroup(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 760.dp)
-                .align(Alignment.CenterHorizontally)
-                .padding(horizontal = 16.dp),
-            overflowIndicator = { menuState ->
-                ButtonGroupDefaults.OverflowIndicator(menuState = menuState)
-            }
-        ) {
-            detailTabs.forEachIndexed { idx, title ->
-                val active = selectedTab == idx
-                customItem(
-                    buttonGroupContent = {
-                        ToggleButton(
-                            checked = active,
-                            onCheckedChange = { if (it) selectedTab = idx },
-                            shapes = when (idx) {
-                                0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                                detailTabs.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                                else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                            },
-                            colors = ToggleButtonDefaults.colors(
-                                checkedContainerColor = leadingAccent,
-                                checkedContentColor = Color.White,
-                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                            ),
-                            interactionSource = detailTabInteractions[idx],
-                            modifier = Modifier
-                                .weight(1f)
-                                .animateWidth(detailTabInteractions[idx])
-                                .testTag("detail_tab_$idx")
-                        ) {
-                            Text(
-                                text = title,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1
-                            )
-                        }
-                    },
-                    menuContent = { menu ->
-                        DropdownMenuItem(
-                            text = { Text(title) },
-                            onClick = {
-                                selectedTab = idx
-                                menu.dismiss()
-                            }
-                        )
-                    }
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
         val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val motionScheme = MaterialTheme.motionScheme
-        AnimatedContent(
-            targetState = selectedTab,
-            transitionSpec = {
-                val direction = if (targetState > initialState) 1 else -1
-                (fadeIn(motionScheme.fastEffectsSpec()) +
-                    slideInHorizontally(motionScheme.defaultSpatialSpec()) { width -> direction * (width / 16) })
-                    .togetherWith(
-                        fadeOut(motionScheme.fastEffectsSpec()) +
-                            slideOutHorizontally(motionScheme.fastSpatialSpec()) { width -> -direction * (width / 16) }
-                    )
-            },
+
+        // Lower half content (starts right below hero height, scrolls underneath floating pinned header)
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 760.dp)
-                .align(Alignment.CenterHorizontally),
-            label = "detail_tab_switch"
-        ) { activeTab ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = navBarBottom + 28.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+                .nestedScroll(nestedScrollConnection)
+                .padding(top = currentHeroHeightDp)
         ) {
+            ButtonGroup(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 760.dp)
+                    .align(Alignment.CenterHorizontally)
+                    .padding(horizontal = 16.dp)
+                    .padding(top = 4.dp),
+                overflowIndicator = { menuState ->
+                    ButtonGroupDefaults.OverflowIndicator(menuState = menuState)
+                }
+            ) {
+                detailTabs.forEachIndexed { idx, title ->
+                    val active = selectedTab == idx
+                    customItem(
+                        buttonGroupContent = {
+                            ToggleButton(
+                                checked = active,
+                                onCheckedChange = { if (it) selectedTab = idx },
+                                shapes = when (idx) {
+                                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                    detailTabs.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                                },
+                                colors = ToggleButtonDefaults.colors(
+                                    checkedContainerColor = leadingAccent,
+                                    checkedContentColor = Color.White,
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                ),
+                                interactionSource = detailTabInteractions[idx],
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .animateWidth(detailTabInteractions[idx])
+                                    .testTag("detail_tab_$idx")
+                            ) {
+                                Text(
+                                    text = title,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1
+                                )
+                            }
+                        },
+                        menuContent = { menu ->
+                            DropdownMenuItem(
+                                text = { Text(title) },
+                                onClick = {
+                                    selectedTab = idx
+                                    menu.dismiss()
+                                }
+                            )
+                        }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                AnimatedContent(
+                    targetState = selectedTab,
+                    transitionSpec = {
+                        val direction = if (targetState > initialState) 1 else -1
+                        (fadeIn(motionScheme.fastEffectsSpec()) +
+                            slideInHorizontally(motionScheme.defaultSpatialSpec()) { width -> direction * (width / 16) })
+                            .togetherWith(
+                                fadeOut(motionScheme.fastEffectsSpec()) +
+                                    slideOutHorizontally(motionScheme.fastSpatialSpec()) { width -> -direction * (width / 16) }
+                            )
+                    },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .widthIn(max = 760.dp)
+                        .align(Alignment.TopCenter),
+                    label = "detail_tab_switch"
+                ) { activeTab ->
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = navBarBottom + 28.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
             when (activeTab) {
                 0 -> {
                     if (activeVideo != null && !activeVideo!!.streamUrl.isNullOrBlank()) {
@@ -1027,7 +923,370 @@ fun MatchDetailScreen(
                     }
                 }
             }
+                }
+            }
+                // Soft top scroll-under fade gradient at top edge of list
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(14.dp)
+                        .align(Alignment.TopCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(bgColor, Color.Transparent)
+                            )
+                        )
+                )
+            }
         }
+
+        // Full-bleed Upper Hero & Floating Pinned Header with Upper-to-Lower Gradient Transition
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(currentHeroHeightDp)
+                    .background(bgColor)
+                    .drawBehind {
+                        // Dual-team horizontal atmospheric wash
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(
+                                    awayColor.copy(alpha = 0.34f),
+                                    bgColor.copy(alpha = 0.12f),
+                                    homeColor.copy(alpha = 0.34f)
+                                )
+                            )
+                        )
+                        drawRect(
+                            brush = Brush.radialGradient(
+                                colors = listOf(awayColor.copy(alpha = 0.24f), Color.Transparent),
+                                center = Offset(size.width * 0.14f, size.height * 0.22f),
+                                radius = size.width * 0.65f
+                            )
+                        )
+                        drawRect(
+                            brush = Brush.radialGradient(
+                                colors = listOf(homeColor.copy(alpha = 0.24f), Color.Transparent),
+                                center = Offset(size.width * 0.86f, size.height * 0.22f),
+                                radius = size.width * 0.65f
+                            )
+                        )
+                        // Vertical transition gradient melting smoothly into lower half background
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0.0f to Color.Transparent,
+                                    0.50f to bgColor.copy(alpha = 0.16f),
+                                    0.80f to bgColor.copy(alpha = 0.72f),
+                                    1.0f to bgColor
+                                )
+                            )
+                        )
+                    }
+                    .then(
+                        if (collapseFraction > 0.6f) {
+                            Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                collapseScope.launch {
+                                    collapseAnim.snapTo(heroCollapsePx)
+                                    collapseAnim.animateTo(
+                                        targetValue = 0f,
+                                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                                    ) {
+                                        heroCollapsePx = value
+                                    }
+                                }
+                            }
+                        } else {
+                            Modifier
+                        }
+                    )
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .widthIn(max = 760.dp)
+                        .align(Alignment.TopCenter)
+                ) {
+                    // Top Action Bar (status bar safe area)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .padding(horizontal = 8.dp, vertical = lerp(6.dp, 0.dp, collapseFraction)),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        FilledTonalIconButton(
+                            onClick = onBack,
+                            modifier = Modifier.testTag("detail_back_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = strings.back
+                            )
+                        }
+                        val leagueAlpha = (1f - collapseFraction * 1.6f).coerceIn(0f, 1f)
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .graphicsLayer { alpha = leagueAlpha },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = leagueIcon(match.league),
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = match.league.localizedDisplayName(strings.language),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (match.status == MatchStatus.UPCOMING) {
+                                FilledTonalIconButton(
+                                    onClick = {
+                                        CalendarIntentHelper.addMatchReminder(
+                                            context = context,
+                                            title = "${match.awayTeam.shortName} vs ${match.homeTeam.shortName}",
+                                            description = "${match.league.localizedDisplayName(strings.language)} · ${match.statusDetail}",
+                                            location = match.venue,
+                                            startTimeMillis = match.startTimeMillis,
+                                            reminderLeadMinutes = reminderLeadMinutes
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("detail_calendar_button")
+                                ) {
+                                    Icon(Icons.Rounded.Event, contentDescription = "加入行事曆提醒", modifier = Modifier.size(20.dp))
+                                }
+                            }
+                            if (match.status != MatchStatus.FINAL) {
+                                FilledTonalIconToggleButton(
+                                    checked = isPinnedLive,
+                                    onCheckedChange = { onTogglePinLive(match) },
+                                    modifier = Modifier.testTag("detail_pin_live_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PushPin,
+                                        contentDescription = if (isPinnedLive) "取消釘選即時賽況" else "釘選即時賽況通知",
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                            }
+                            FilledTonalIconButton(
+                                onClick = {
+                                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(
+                                            Intent.EXTRA_TEXT,
+                                            "${strings.shareScorePrefix}${match.awayTeam.shortName} ${match.awayTeam.scoreText} - ${match.homeTeam.scoreText} ${match.homeTeam.shortName} (${match.statusDetail})"
+                                        )
+                                    }
+                                    runCatching { context.startActivity(Intent.createChooser(sendIntent, strings.shareScoreChooser)) }
+                                },
+                                modifier = Modifier.testTag("detail_share_button")
+                            ) {
+                                Icon(Icons.Rounded.Share, contentDescription = strings.shareScoreCd, modifier = Modifier.size(20.dp))
+                            }
+                            FilledTonalIconToggleButton(
+                                checked = isFollowed,
+                                onCheckedChange = { onToggleFollow(match) },
+                                modifier = Modifier.testTag("detail_follow_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (isFollowed) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsNone,
+                                    contentDescription = if (isFollowed) strings.removeFollowCd else strings.addFollowCd,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Expanded Status & Series header (collapses height & alpha continuously with zero snap)
+                    val expandedHeaderProgress = (1f - collapseFraction * 1.85f).coerceIn(0f, 1f)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .collapseHeightFraction(
+                                fractionProvider = { expandedHeaderProgress },
+                                alphaProvider = { (1f - collapseFraction * 2.2f).coerceIn(0f, 1f) }
+                            )
+                            .padding(bottom = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (match.status == MatchStatus.LIVE) {
+                            PulsingLivePill(label = match.statusDetail)
+                        } else {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.72f)
+                            ) {
+                                Text(
+                                    text = match.statusDetail,
+                                    style = ClockMonoStyle,
+                                    color = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                        if (!match.seriesOrRound.isNullOrBlank()) {
+                            Text(
+                                text = match.seriesOrRound,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    // Main Team + Per-Team Score Columns (shrink & glide upward smoothly on scroll)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        DetailTeamScoreColumn(
+                            team = match.awayTeam,
+                            accent = awayColor,
+                            isLeading = awayLeads,
+                            roleLabel = strings.awayRole,
+                            isFavorite = awayIsFav,
+                            collapseFractionProvider = { collapseFraction },
+                            onToggleFavorite = {
+                                onToggleFavoriteTeam(
+                                    match.awayTeam.id,
+                                    match.league.id,
+                                    match.awayTeam.name,
+                                    match.awayTeam.abbreviation,
+                                    match.awayTeam.logoUrl,
+                                    match.awayTeam.colorHex
+                                )
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+
+                        // Center divider (cross-fades smoothly into compact status pill when scrolled up)
+                        val centerPillAlpha = ((collapseFraction - 0.32f) / 0.45f).coerceIn(0f, 1f)
+                        val dividerAlpha = (1f - collapseFraction * 2.4f).coerceIn(0f, 1f)
+                        Box(
+                            modifier = Modifier.width(lerp(20.dp, 88.dp, collapseFraction)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 3.dp, height = 26.dp)
+                                    .clip(CircleShape)
+                                    .graphicsLayer { alpha = dividerAlpha }
+                                    .background(leadingAccent.copy(alpha = 0.55f))
+                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = if (match.status == MatchStatus.LIVE) {
+                                    MaterialTheme.colorScheme.error.copy(alpha = 0.16f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f)
+                                },
+                                modifier = Modifier.graphicsLayer { alpha = centerPillAlpha }
+                            ) {
+                                Text(
+                                    text = match.statusDetail,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (match.status == MatchStatus.LIVE) {
+                                        MaterialTheme.colorScheme.error
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+
+                        DetailTeamScoreColumn(
+                            team = match.homeTeam,
+                            accent = homeColor,
+                            isLeading = homeLeads,
+                            roleLabel = strings.homeRole,
+                            isFavorite = homeIsFav,
+                            collapseFractionProvider = { collapseFraction },
+                            onToggleFavorite = {
+                                onToggleFavoriteTeam(
+                                    match.homeTeam.id,
+                                    match.league.id,
+                                    match.homeTeam.name,
+                                    match.homeTeam.abbreviation,
+                                    match.homeTeam.logoUrl,
+                                    match.homeTeam.colorHex
+                                )
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    // Quarter / Set / Inning Linescore Strip (collapses smoothly without layout pop)
+                    if (hasLinescores) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .collapseHeightFraction(
+                                    fractionProvider = { expandedHeaderProgress },
+                                    alphaProvider = { (1f - collapseFraction * 2.2f).coerceIn(0f, 1f) }
+                                )
+                                .padding(horizontal = 20.dp)
+                                .padding(bottom = 12.dp)
+                        ) {
+                            LinescoreStrip(away = match.awayTeam, home = match.homeTeam)
+                        }
+                    } else {
+                        Spacer(modifier = Modifier.height(lerp(12.dp, 2.dp, collapseFraction)))
+                    }
+                }
+            }
+
+            // Floating bottom gradient overhang when header is pinned above content
+            if (collapseFraction > 0.02f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(14.dp)
+                        .alpha(collapseFraction)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(bgColor, Color.Transparent)
+                            )
+                        )
+                )
+            }
         }
     }
     }
@@ -1118,78 +1377,147 @@ private fun LinescoreStrip(away: TeamInfo, home: TeamInfo) {
     }
 }
 
+private fun Modifier.collapseHeightFraction(
+    fractionProvider: () -> Float,
+    alphaProvider: () -> Float = fractionProvider
+): Modifier = this.layout { measurable, constraints ->
+    val hFrac = fractionProvider().coerceIn(0f, 1f)
+    if (hFrac <= 0.001f) {
+        layout(0, 0) {}
+    } else {
+        val placeable = measurable.measure(constraints.copy(minHeight = 0))
+        val targetHeight = (placeable.height * hFrac).roundToInt().coerceAtLeast(0)
+        val alphaVal = alphaProvider().coerceIn(0f, 1f)
+        layout(placeable.width, targetHeight) {
+            if (targetHeight > 0 && alphaVal > 0.001f) {
+                placeable.placeRelativeWithLayer(0, 0) {
+                    alpha = alphaVal
+                }
+            }
+        }
+    }
+}
+
+private fun Modifier.gpuScaledBox(scaleProvider: () -> Float): Modifier = this.layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    val s = scaleProvider().coerceIn(0.1f, 1.5f)
+    val scaledW = (placeable.width * s).roundToInt().coerceAtLeast(1)
+    val scaledH = (placeable.height * s).roundToInt().coerceAtLeast(1)
+    layout(scaledW, scaledH) {
+        val offsetX = ((scaledW - placeable.width) * 0.5f).roundToInt()
+        val offsetY = ((scaledH - placeable.height) * 0.5f).roundToInt()
+        placeable.placeRelativeWithLayer(offsetX, offsetY) {
+            scaleX = s
+            scaleY = s
+        }
+    }
+}
+
 @Composable
-private fun DetailTeamBadge(
+private fun DetailTeamScoreColumn(
     team: TeamInfo,
     accent: Color,
+    isLeading: Boolean,
     roleLabel: String = "",
     isFavorite: Boolean = false,
+    collapseFractionProvider: () -> Float = { 0f },
     onToggleFavorite: () -> Unit = {},
-    logoModifier: Modifier = Modifier,
     modifier: Modifier = Modifier
 ) {
+    val c = collapseFractionProvider().coerceIn(0f, 1f)
+    val extraCollapse = (1f - c * 1.9f).coerceIn(0f, 1f)
+    val extraAlpha = (1f - c * 2.4f).coerceIn(0f, 1f)
+
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+        verticalArrangement = Arrangement.spacedBy(lerp(4.dp, 1.dp, c))
     ) {
         val isPortrait = team.logoUrl?.contains("/headshots/") == true
         Surface(
             shape = CircleShape,
             color = accent.copy(alpha = 0.22f),
-            modifier = Modifier.size(62.dp)
+            modifier = Modifier
+                .gpuScaledBox { lerp(1f, 0.42f, collapseFractionProvider().coerceIn(0f, 1f)) }
+                .size(58.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 TeamLogoBadge(
                     team = team,
-                    size = if (isPortrait) 58.dp else 50.dp,
-                    modifier = logoModifier
+                    size = if (isPortrait) 54.dp else 48.dp
                 )
             }
         }
         Text(
             text = team.shortName,
-            style = MaterialTheme.typography.titleSmall,
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontSize = 15.sp,
+                lineHeight = 19.sp,
+                fontWeight = FontWeight.Bold
+            ),
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center
+            textAlign = TextAlign.Center,
+            modifier = Modifier.gpuScaledBox { lerp(1f, 0.78f, collapseFractionProvider().coerceIn(0f, 1f)) }
         )
-        val metaText = listOf(roleLabel, team.record).filter { it.isNotBlank() }.joinToString(" · ")
-        if (metaText.isNotBlank()) {
-            Text(
-                text = metaText,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Surface(
-            onClick = onToggleFavorite,
-            shape = CircleShape,
-            color = if (isFavorite) accent else accent.copy(alpha = 0.16f),
-            modifier = Modifier
-                .height(48.dp)
-                .testTag("detail_fav_team_${team.id}")
+        Column(
+            modifier = Modifier.collapseHeightFraction(
+                fractionProvider = { extraCollapse },
+                alphaProvider = { extraAlpha }
+            ),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.padding(horizontal = 12.dp)
-            ) {
-                Icon(
-                    imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    contentDescription = if (isFavorite) appStrings.removeFollowCd else appStrings.addFollowCd,
-                    tint = if (isFavorite) Color.White else accent,
-                    modifier = Modifier.size(14.dp)
-                )
+            val metaText = listOf(roleLabel, team.record).filter { it.isNotBlank() }.joinToString(" · ")
+            if (metaText.isNotBlank()) {
                 Text(
-                    text = if (isFavorite) "已追蹤" else "追蹤",
+                    text = metaText,
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (isFavorite) Color.White else accent,
-                    fontWeight = FontWeight.Bold
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
+            Surface(
+                onClick = { if (collapseFractionProvider() < 0.35f) onToggleFavorite() },
+                shape = CircleShape,
+                color = if (isFavorite) accent else accent.copy(alpha = 0.16f),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("detail_fav_team_${team.id}")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        contentDescription = if (isFavorite) appStrings.removeFollowCd else appStrings.addFollowCd,
+                        tint = if (isFavorite) Color.White else accent,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = if (isFavorite) "已追蹤" else "追蹤",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isFavorite) Color.White else accent,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
         }
+        // Score displayed directly underneath each team (GPU-scaled for 120fps scroll)
+        RollingScoreText(
+            scoreText = team.scoreText,
+            isLeading = isLeading,
+            isHero = true,
+            style = ScoreDisplayLarge.copy(
+                fontSize = 38.sp,
+                lineHeight = 42.sp
+            ),
+            modifier = Modifier.gpuScaledBox { lerp(1f, 0.54f, collapseFractionProvider().coerceIn(0f, 1f)) }
+        )
     }
 }
 

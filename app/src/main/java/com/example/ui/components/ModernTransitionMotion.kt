@@ -133,8 +133,8 @@ class PredictiveBackGestureController {
 fun Modifier.predictiveBackSurface(
     controller: PredictiveBackGestureController,
     active: Boolean = true,
-    maxScaleReduction: Float = 0.10f,
-    cornerRadius: Dp = 28.dp
+    maxScaleReduction: Float = 0.05f,
+    cornerRadius: Dp = 20.dp
 ): Modifier = this.graphicsLayer {
     val raw = controller.rawProgress.value
     if (active && raw > 0.001f) {

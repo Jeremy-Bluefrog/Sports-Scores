@@ -2,14 +2,7 @@ package com.example.ui.components
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -370,38 +363,12 @@ fun PulsingLiveDot(
     color: Color = MaterialTheme.colorScheme.error,
     modifier: Modifier = Modifier
 ) {
-    val transition = rememberInfiniteTransition(label = "live_dot_pulse")
-    val pulseAlpha = transition.animateFloat(
-        initialValue = 1f,
-        targetValue = 0.45f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "live_dot_alpha"
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(color)
     )
-    val haloProgress = transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1600, easing = LinearOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "live_dot_halo"
-    )
-    Canvas(modifier = modifier.size(size)) {
-        val baseRadius = this.size.minDimension / 2f
-        val haloRadius = baseRadius * (1f + haloProgress.value * 1.25f)
-        val haloAlpha = (1f - haloProgress.value) * 0.48f
-        drawCircle(
-            color = color.copy(alpha = haloAlpha),
-            radius = haloRadius
-        )
-        drawCircle(
-            color = color.copy(alpha = pulseAlpha.value),
-            radius = baseRadius
-        )
-    }
 }
 
 @Composable
@@ -437,12 +404,13 @@ fun RollingScoreText(
     isHero: Boolean = false,
     animate: Boolean = true,
     color: Color = if (isLeading) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+    style: androidx.compose.ui.text.TextStyle = if (isHero) ScoreDisplayLarge else ScoreDisplayMedium,
     modifier: Modifier = Modifier
 ) {
     if (!animate) {
         Text(
             text = scoreText,
-            style = if (isHero) ScoreDisplayLarge else ScoreDisplayMedium,
+            style = style,
             color = color,
             maxLines = 1,
             modifier = modifier
@@ -455,14 +423,14 @@ fun RollingScoreText(
         transitionSpec = {
             ((slideInVertically(motion.fastSpatialSpec()) { it / 2 } + fadeIn(motion.fastEffectsSpec()))
                 .togetherWith(slideOutVertically(motion.fastSpatialSpec()) { -it / 2 } + fadeOut(motion.fastEffectsSpec())))
-                .using(SizeTransform(clip = true))
+                .using(SizeTransform(clip = false))
         },
         label = "rolling_score",
         modifier = modifier.clipToBounds()
     ) { value ->
         Text(
             text = value,
-            style = if (isHero) ScoreDisplayLarge else ScoreDisplayMedium,
+            style = style,
             color = color,
             maxLines = 1
         )
@@ -670,7 +638,7 @@ fun FeaturedLiveHeroCard(
             .testTag("featured_hero_card_${match.id}"),
         shape = RoundedCornerShape(28.dp),
         color = surfaceBase,
-        tonalElevation = if (isLive) 3.dp else 1.dp
+        tonalElevation = 0.dp
     ) {
         Box(
             modifier = Modifier
@@ -955,7 +923,6 @@ fun MatchScoreCard(
                 scaleX = cardScale
                 scaleY = cardScale
             }
-            .sharedMatchBounds(MatchSharedElementKey(match.id, MatchSharedElementPart.CARD))
             .testTag("match_card_${match.id}"),
         shape = shape,
         color = when {
@@ -1068,10 +1035,7 @@ fun MatchScoreCard(
                         isTied = isTied,
                         isFavorite = awayFav,
                         showLinescores = showInlineLinescores && !hideSpoilers,
-                        hideSpoilers = hideSpoilers,
-                        logoModifier = Modifier.sharedMatchElement(
-                            MatchSharedElementKey(match.id, MatchSharedElementPart.AWAY_LOGO)
-                        )
+                        hideSpoilers = hideSpoilers
                     )
                     TeamScoreLine(
                         team = match.homeTeam,
@@ -1080,10 +1044,7 @@ fun MatchScoreCard(
                         isTied = isTied,
                         isFavorite = homeFav,
                         showLinescores = showInlineLinescores && !hideSpoilers,
-                        hideSpoilers = hideSpoilers,
-                        logoModifier = Modifier.sharedMatchElement(
-                            MatchSharedElementKey(match.id, MatchSharedElementPart.HOME_LOGO)
-                        )
+                        hideSpoilers = hideSpoilers
                     )
                 }
 

@@ -13,12 +13,11 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.SeekableTransitionState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.expandHorizontally
@@ -102,8 +101,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.MatchStatus
 import com.example.notifications.LiveNotificationHelper
 import com.example.ui.components.BottomProgressiveScrim
-import com.example.ui.components.LocalAnimatedVisibilityScope
-import com.example.ui.components.LocalSharedTransitionScope
 import com.example.ui.components.PredictiveBackDecelerateEasing
 import com.example.ui.components.PredictiveBackGestureController
 import com.example.ui.components.predictiveBackSurface
@@ -231,7 +228,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalSharedTransitionApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun PulseSportAppRoot(
     viewModel: PulseSportViewModel,
@@ -482,7 +479,7 @@ private fun PulseSportAppRoot(
         ) { _ ->
             Row(modifier = Modifier.fillMaxSize()) {
                 AnimatedVisibility(
-                    visible = isExpanded && rootTransition.targetState == "tabs",
+                    visible = isExpanded && rootKey == "tabs",
                     enter = expandHorizontally(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(),
                     exit = shrinkHorizontally(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeOut()
                 ) {
@@ -528,253 +525,243 @@ private fun PulseSportAppRoot(
                         .fillMaxSize()
                 ) {
                     val motionScheme = MaterialTheme.motionScheme
-                    SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
-                        CompositionLocalProvider(LocalSharedTransitionScope provides this) {
-                            rootTransition.AnimatedContent(
-                                transitionSpec = {
-                                    val toSettings = targetState == "settings"
-                                    val fromSettings = initialState == "settings"
-                                    val toDetail = targetState.startsWith("detail:")
-                                    val predictiveActive = predictiveRootSurfaceKey == initialState
-                                    val transform = when {
-                                        toSettings -> {
-                                            (slideInHorizontally(motionScheme.defaultSpatialSpec()) { it / 6 } +
-                                                fadeIn(motionScheme.defaultEffectsSpec()))
-                                                .togetherWith(
-                                                    slideOutHorizontally(motionScheme.fastSpatialSpec()) { -it / 10 } +
-                                                        fadeOut(motionScheme.fastEffectsSpec())
-                                                )
-                                        }
-                                        fromSettings -> {
-                                            (slideInHorizontally(motionScheme.defaultSpatialSpec()) { -it / 10 } +
-                                                fadeIn(motionScheme.defaultEffectsSpec()))
-                                                .togetherWith(
-                                                    if (predictiveActive) {
-                                                        fadeOut(motionScheme.fastEffectsSpec())
-                                                    } else {
-                                                        slideOutHorizontally(motionScheme.fastSpatialSpec()) { it / 6 } +
-                                                            fadeOut(motionScheme.fastEffectsSpec())
-                                                    }
-                                                )
-                                        }
-                                        toDetail -> {
-                                            (fadeIn(motionScheme.defaultEffectsSpec()) +
-                                                scaleIn(motionScheme.defaultSpatialSpec(), initialScale = 0.96f))
-                                                .togetherWith(fadeOut(motionScheme.fastEffectsSpec()))
-                                        }
-                                        else -> {
-                                            (fadeIn(motionScheme.defaultEffectsSpec()) +
-                                                scaleIn(motionScheme.defaultSpatialSpec(), initialScale = 0.96f))
-                                                .togetherWith(
-                                                    if (predictiveActive) {
-                                                        fadeOut(motionScheme.fastEffectsSpec())
-                                                    } else {
-                                                        fadeOut(motionScheme.fastEffectsSpec()) +
-                                                            scaleOut(motionScheme.fastSpatialSpec(), targetScale = 0.96f)
-                                                    }
-                                                )
-                                        }
-                                    }
-                                    transform.using(SizeTransform(clip = false)).apply {
-                                        targetContentZIndex = if (toDetail || toSettings) 1f else 0f
-                                    }
+                    rootTransition.AnimatedContent(
+                        modifier = Modifier.fillMaxSize(),
+                        transitionSpec = {
+                            val toSettings = targetState == "settings"
+                            val fromSettings = initialState == "settings"
+                            val toDetail = targetState.startsWith("detail:")
+                            val predictiveActive = predictiveRootSurfaceKey == initialState
+                            val transform = when {
+                                toSettings -> {
+                                    (slideInHorizontally(motionScheme.defaultSpatialSpec()) { it / 8 } +
+                                        fadeIn(motionScheme.defaultEffectsSpec()))
+                                        .togetherWith(
+                                            slideOutHorizontally(motionScheme.fastSpatialSpec()) { -it / 12 } +
+                                                fadeOut(motionScheme.fastEffectsSpec())
+                                        )
                                 }
-                            ) { key ->
-                                val isPredictiveExitingSurface = key == predictiveRootSurfaceKey
-                                CompositionLocalProvider(LocalAnimatedVisibilityScope provides this@AnimatedContent) {
-                                    when {
-                                        key.startsWith("detail:") -> {
-                                            val matchId = key.removePrefix("detail:")
-                                            val isFollowed = followedMatches.any { it.matchId == matchId }
-                                            MatchDetailScreen(
-                                                state = detailState,
-                                                isFollowed = isFollowed,
-                                                onBack = { openMatchId = null },
-                                                onToggleFollow = viewModel::toggleFollowMatch,
-                                                favoriteTeamKeys = favTeamKeys,
-                                                onToggleFavoriteTeam = viewModel::toggleFavoriteTeam,
-                                                reminderLeadMinutes = settings.reminderLeadMinutes,
-                                                hideOdds = settings.hideOdds,
-                                                isPinnedLive = matchId in pinnedLiveMatchIds,
-                                                onTogglePinLive = { match ->
-                                                    viewModel.togglePinLiveActivity(
-                                                        match = match,
-                                                        latestPlay = detailState.detail?.plays?.firstOrNull()?.text
-                                                    )
-                                                },
-                                                enableInternalPredictiveBack = false,
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .predictiveBackSurface(
-                                                        controller = rootBackController,
-                                                        active = isPredictiveExitingSurface
-                                                    )
+                                fromSettings -> {
+                                    val enter = if (predictiveActive) {
+                                        fadeIn(motionScheme.fastEffectsSpec())
+                                    } else {
+                                        slideInHorizontally(motionScheme.defaultSpatialSpec()) { -it / 12 } +
+                                            fadeIn(motionScheme.defaultEffectsSpec())
+                                    }
+                                    val exit = if (predictiveActive) {
+                                        fadeOut(motionScheme.fastEffectsSpec())
+                                    } else {
+                                        slideOutHorizontally(motionScheme.fastSpatialSpec()) { it / 8 } +
+                                            fadeOut(motionScheme.fastEffectsSpec())
+                                    }
+                                    enter.togetherWith(exit)
+                                }
+                                toDetail -> {
+                                    (fadeIn(motionScheme.defaultEffectsSpec()) +
+                                        slideInVertically(motionScheme.defaultSpatialSpec()) { it / 18 } +
+                                        scaleIn(motionScheme.defaultSpatialSpec(), initialScale = 0.96f))
+                                        .togetherWith(fadeOut(motionScheme.fastEffectsSpec()))
+                                }
+                                else -> {
+                                    val exit = if (predictiveActive) {
+                                        fadeOut(motionScheme.fastEffectsSpec())
+                                    } else {
+                                        fadeOut(motionScheme.fastEffectsSpec()) +
+                                            slideOutVertically(motionScheme.fastSpatialSpec()) { it / 18 } +
+                                            scaleOut(motionScheme.fastSpatialSpec(), targetScale = 0.96f)
+                                    }
+                                    fadeIn(motionScheme.fastEffectsSpec()).togetherWith(exit)
+                                }
+                            }
+                            transform.using(SizeTransform(clip = false)).apply {
+                                targetContentZIndex = if (toDetail || toSettings) 1f else 0f
+                            }
+                        }
+                    ) { key ->
+                        val isPredictiveExitingSurface = key == predictiveRootSurfaceKey
+                        when {
+                            key.startsWith("detail:") -> {
+                                val matchId = key.removePrefix("detail:")
+                                val isFollowed = followedMatches.any { it.matchId == matchId }
+                                MatchDetailScreen(
+                                    state = detailState,
+                                    isFollowed = isFollowed,
+                                    onBack = { openMatchId = null },
+                                    onToggleFollow = viewModel::toggleFollowMatch,
+                                    favoriteTeamKeys = favTeamKeys,
+                                    onToggleFavoriteTeam = viewModel::toggleFavoriteTeam,
+                                    reminderLeadMinutes = settings.reminderLeadMinutes,
+                                    hideOdds = settings.hideOdds,
+                                    isPinnedLive = matchId in pinnedLiveMatchIds,
+                                    onTogglePinLive = { match ->
+                                        viewModel.togglePinLiveActivity(
+                                            match = match,
+                                            latestPlay = detailState.detail?.plays?.firstOrNull()?.text
+                                        )
+                                    },
+                                    enableInternalPredictiveBack = false,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .predictiveBackSurface(
+                                            controller = rootBackController,
+                                            active = isPredictiveExitingSurface
+                                        )
+                                )
+                            }
+
+                            key == "settings" -> {
+                                AlertsScreen(
+                                    settings = settings,
+                                    permissionGranted = permissionGranted,
+                                    followedMatches = followedMatches,
+                                    logs = notificationLogs,
+                                    onBack = { showSettings = false },
+                                    onPermissionResult = { viewModel.refreshPermissionStatus() },
+                                    onUpdateSettings = viewModel::updateSettings,
+                                    onUpdateMatchAlert = { m, s, k, f ->
+                                        viewModel.updateMatchAlertOption(m, s, k, f)
+                                    },
+                                    onUnfollowMatch = viewModel::unfollowMatch,
+                                    onSendTestPush = viewModel::sendTestPushNotification,
+                                    onMarkRead = viewModel::markNotificationRead,
+                                    onMarkAllRead = viewModel::markAllNotificationsRead,
+                                    onClearLogs = viewModel::clearNotifications,
+                                    onOpenMatch = openMatch,
+                                    pinnedLeagueIds = pinnedLeagueIds,
+                                    favoriteTeams = favoriteTeams,
+                                    onUnpinLeague = viewModel::togglePinLeague,
+                                    onRemoveFavoriteTeam = viewModel::removeFavoriteTeam,
+                                    onResetSettings = viewModel::resetSettings,
+                                    onOpenFavoriteTeam = viewModel::openFavoriteTeamSchedule,
+                                    enableInternalPredictiveBack = false,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .predictiveBackSurface(
+                                            controller = rootBackController,
+                                            active = isPredictiveExitingSurface
+                                        )
+                                )
+                            }
+
+                            else -> {
+                                Box(modifier = Modifier.fillMaxSize()) {
+                                    tabTransition.AnimatedContent(
+                                        transitionSpec = {
+                                            val returningToScores = targetState == MainTab.SCORES && initialState != MainTab.SCORES
+                                            val transform = fadeIn(motionScheme.defaultEffectsSpec()).togetherWith(
+                                                fadeOut(motionScheme.fastEffectsSpec())
                                             )
-                                        }
-
-                                        key == "settings" -> {
-                                            AlertsScreen(
-                                                settings = settings,
-                                                permissionGranted = permissionGranted,
-                                                followedMatches = followedMatches,
-                                                logs = notificationLogs,
-                                                onBack = { showSettings = false },
-                                                onPermissionResult = { viewModel.refreshPermissionStatus() },
-                                                onUpdateSettings = viewModel::updateSettings,
-                                                onUpdateMatchAlert = { m, s, k, f ->
-                                                    viewModel.updateMatchAlertOption(m, s, k, f)
-                                                },
-                                                onUnfollowMatch = viewModel::unfollowMatch,
-                                                onSendTestPush = viewModel::sendTestPushNotification,
-                                                onMarkRead = viewModel::markNotificationRead,
-                                                onMarkAllRead = viewModel::markAllNotificationsRead,
-                                                onClearLogs = viewModel::clearNotifications,
-                                                onOpenMatch = openMatch,
-                                                pinnedLeagueIds = pinnedLeagueIds,
-                                                favoriteTeams = favoriteTeams,
-                                                onUnpinLeague = viewModel::togglePinLeague,
-                                                onRemoveFavoriteTeam = viewModel::removeFavoriteTeam,
-                                                onResetSettings = viewModel::resetSettings,
-                                                onOpenFavoriteTeam = viewModel::openFavoriteTeamSchedule,
-                                                enableInternalPredictiveBack = false,
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .predictiveBackSurface(
-                                                        controller = rootBackController,
-                                                        active = isPredictiveExitingSurface
-                                                    )
-                                            )
-                                        }
-
-                                        else -> {
-                                            tabTransition.AnimatedContent(
-                                                transitionSpec = {
-                                                    val returningToScores = targetState == MainTab.SCORES && initialState != MainTab.SCORES
-                                                    val transform = fadeIn(motionScheme.defaultEffectsSpec()).togetherWith(
-                                                        fadeOut(motionScheme.fastEffectsSpec())
-                                                    )
-                                                    transform.apply {
-                                                        targetContentZIndex = if (returningToScores) 0f else 1f
-                                                    }
-                                                }
-                                            ) { tab ->
-                                                val tabModifier = Modifier
-                                                    .fillMaxSize()
-                                                    .predictiveBackSurface(
-                                                        controller = tabBackController,
-                                                        active = tab == predictiveTabSurfaceKey,
-                                                        maxScaleReduction = 0.08f
-                                                    )
-                                                when (tab) {
-                                                    MainTab.SCORES -> ScoresScreen(
-                                                        state = scoreboardState,
-                                                        followedMatches = followedMatches,
-                                                        onSelectLeague = viewModel::selectLeagueFilter,
-                                                        onToggleFollowedOnly = viewModel::toggleFollowedOnly,
-                                                        onSelectDateOffset = viewModel::selectDateOffset,
-                                                        onSearchChange = viewModel::updateSearchQuery,
-                                                        onRefresh = { viewModel.refreshScores(isManual = true) },
-                                                        onOpenMatch = openMatch,
-                                                        onToggleFollow = viewModel::toggleFollowMatch,
-                                                        onOpenNewsLeague = { lg ->
-                                                            currentTab = MainTab.NEWS
-                                                            viewModel.loadNews(lg)
-                                                        },
-                                                        unreadAlertCount = unreadCount,
-                                                        onOpenSettings = openSettings,
-                                                        pinnedLeagueIds = pinnedLeagueIds,
-                                                        favoriteTeams = favoriteTeams,
-                                                        onSelectStatusFilter = viewModel::selectStatusFilter,
-                                                        onTogglePinLeague = viewModel::togglePinLeague,
-                                                        hideSpoilers = settings.hideSpoilers,
-                                                        hideOdds = settings.hideOdds,
-                                                        hazeState = scoresHazeState,
-                                                        modifier = tabModifier
-                                                    )
-
-                                                    MainTab.STANDINGS -> StandingsNewsScreen(
-                                                        state = standingsNewsState,
-                                                        onSelectStandingsLeague = viewModel::loadStandings,
-                                                        onRefresh = viewModel::refreshStandingsAndNews,
-                                                        unreadAlertCount = unreadCount,
-                                                        onOpenSettings = openSettings,
-                                                        pinnedLeagueIds = pinnedLeagueSet,
-                                                        favoriteTeamKeys = favTeamKeys,
-                                                        teamScheduleState = teamScheduleState,
-                                                        onTeamClick = viewModel::openTeamSchedule,
-                                                        onCloseTeamSchedule = viewModel::closeTeamSchedule,
-                                                        onToggleFavoriteTeam = viewModel::toggleFavoriteTeam,
-                                                        onOpenMatch = openMatch,
-                                                        hazeState = standingsHazeState,
-                                                        onLoadLeaders = viewModel::loadLeagueLeaders,
-                                                        onLoadRankings = viewModel::loadLeagueRankings,
-                                                        reminderLeadMinutes = settings.reminderLeadMinutes,
-                                                        renderTeamSheet = false,
-                                                        modifier = tabModifier
-                                                    )
-
-                                                    MainTab.NEWS -> NewsScreen(
-                                                        state = standingsNewsState,
-                                                        activeVideo = activeVideo,
-                                                        translations = newsTranslations,
-                                                        translatingKeys = translatingArticleIds,
-                                                        isTranslatingFeed = isTranslatingFeed,
-                                                        onSelectLeague = { viewModel.loadNews(it, forceRefresh = false) },
-                                                        onPlayVideo = viewModel::playHighlightVideo,
-                                                        onCloseVideo = viewModel::clearActiveVideo,
-                                                        onRefresh = { viewModel.loadNews(standingsNewsState.selectedNewsLeague, forceRefresh = true) },
-                                                        onTranslateArticle = { article, targetLangCode ->
-                                                            viewModel.translateNewsArticle(
-                                                                article = article,
-                                                                targetLangCode = targetLangCode,
-                                                                onErrorMessage = strings.translateErrorHint
-                                                            )
-                                                        },
-                                                        onTranslateFeed = { articles, targetLangCode ->
-                                                            viewModel.translateNewsFeed(
-                                                                articles = articles,
-                                                                targetLangCode = targetLangCode,
-                                                                onErrorMessage = strings.translateErrorHint
-                                                            )
-                                                        },
-                                                        unreadAlertCount = unreadCount,
-                                                        onOpenSettings = openSettings,
-                                                        hazeState = newsHazeState,
-                                                        savedNews = savedNews,
-                                                        onToggleSaveArticle = viewModel::toggleSavedNews,
-                                                        modifier = tabModifier
-                                                    )
-                                                }
+                                            transform.apply {
+                                                targetContentZIndex = if (returningToScores) 0f else 1f
                                             }
                                         }
+                                    ) { tab ->
+                                        val tabModifier = Modifier
+                                            .fillMaxSize()
+                                            .predictiveBackSurface(
+                                                controller = tabBackController,
+                                                active = tab == predictiveTabSurfaceKey,
+                                                maxScaleReduction = 0.08f
+                                            )
+                                        when (tab) {
+                                            MainTab.SCORES -> ScoresScreen(
+                                                state = scoreboardState,
+                                                followedMatches = followedMatches,
+                                                onSelectLeague = viewModel::selectLeagueFilter,
+                                                onToggleFollowedOnly = viewModel::toggleFollowedOnly,
+                                                onSelectDateOffset = viewModel::selectDateOffset,
+                                                onSearchChange = viewModel::updateSearchQuery,
+                                                onRefresh = { viewModel.refreshScores(isManual = true) },
+                                                onOpenMatch = openMatch,
+                                                onToggleFollow = viewModel::toggleFollowMatch,
+                                                onOpenNewsLeague = { lg ->
+                                                    currentTab = MainTab.NEWS
+                                                    viewModel.loadNews(lg)
+                                                },
+                                                unreadAlertCount = unreadCount,
+                                                onOpenSettings = openSettings,
+                                                pinnedLeagueIds = pinnedLeagueIds,
+                                                favoriteTeams = favoriteTeams,
+                                                onSelectStatusFilter = viewModel::selectStatusFilter,
+                                                onTogglePinLeague = viewModel::togglePinLeague,
+                                                hideSpoilers = settings.hideSpoilers,
+                                                hideOdds = settings.hideOdds,
+                                                hazeState = scoresHazeState,
+                                                modifier = tabModifier
+                                            )
+
+                                            MainTab.STANDINGS -> StandingsNewsScreen(
+                                                state = standingsNewsState,
+                                                onSelectStandingsLeague = viewModel::loadStandings,
+                                                onRefresh = viewModel::refreshStandingsAndNews,
+                                                unreadAlertCount = unreadCount,
+                                                onOpenSettings = openSettings,
+                                                pinnedLeagueIds = pinnedLeagueSet,
+                                                favoriteTeamKeys = favTeamKeys,
+                                                teamScheduleState = teamScheduleState,
+                                                onTeamClick = viewModel::openTeamSchedule,
+                                                onCloseTeamSchedule = viewModel::closeTeamSchedule,
+                                                onToggleFavoriteTeam = viewModel::toggleFavoriteTeam,
+                                                onOpenMatch = openMatch,
+                                                hazeState = standingsHazeState,
+                                                onLoadLeaders = viewModel::loadLeagueLeaders,
+                                                onLoadRankings = viewModel::loadLeagueRankings,
+                                                reminderLeadMinutes = settings.reminderLeadMinutes,
+                                                renderTeamSheet = false,
+                                                modifier = tabModifier
+                                            )
+
+                                            MainTab.NEWS -> NewsScreen(
+                                                state = standingsNewsState,
+                                                activeVideo = activeVideo,
+                                                translations = newsTranslations,
+                                                translatingKeys = translatingArticleIds,
+                                                isTranslatingFeed = isTranslatingFeed,
+                                                onSelectLeague = { viewModel.loadNews(it, forceRefresh = false) },
+                                                onPlayVideo = viewModel::playHighlightVideo,
+                                                onCloseVideo = viewModel::clearActiveVideo,
+                                                onRefresh = { viewModel.loadNews(standingsNewsState.selectedNewsLeague, forceRefresh = true) },
+                                                onTranslateArticle = { article, targetLangCode ->
+                                                    viewModel.translateNewsArticle(
+                                                        article = article,
+                                                        targetLangCode = targetLangCode,
+                                                        onErrorMessage = strings.translateErrorHint
+                                                    )
+                                                },
+                                                onTranslateFeed = { articles, targetLangCode ->
+                                                    viewModel.translateNewsFeed(
+                                                        articles = articles,
+                                                        targetLangCode = targetLangCode,
+                                                        onErrorMessage = strings.translateErrorHint
+                                                    )
+                                                },
+                                                unreadAlertCount = unreadCount,
+                                                onOpenSettings = openSettings,
+                                                hazeState = newsHazeState,
+                                                savedNews = savedNews,
+                                                onToggleSaveArticle = viewModel::toggleSavedNews,
+                                                modifier = tabModifier
+                                            )
+                                        }
+                                    }
+
+                                    if (!isExpanded) {
+                                        BottomProgressiveScrim(
+                                            hazeState = activeTabHazeState,
+                                            extraHeight = 112.dp
+                                        )
+                                        ExpressiveFloatingNavBar(
+                                            currentTab = currentTab,
+                                            liveMatchesCount = liveMatchesCount,
+                                            onSelect = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); currentTab = it },
+                                            modifier = Modifier
+                                                .align(Alignment.BottomCenter)
+                                                .navigationBarsPadding()
+                                                .padding(horizontal = 16.dp, vertical = 10.dp)
+                                        )
                                     }
                                 }
                             }
-                        }
-                    }
-
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = !isExpanded && rootTransition.targetState == "tabs",
-                        enter = fadeIn(motionScheme.defaultEffectsSpec()) +
-                            slideInVertically(motionScheme.defaultSpatialSpec()) { it / 2 },
-                        exit = fadeOut(motionScheme.fastEffectsSpec()) +
-                            slideOutVertically(motionScheme.fastSpatialSpec()) { it / 2 },
-                        modifier = Modifier.align(Alignment.BottomCenter)
-                    ) {
-                        Box(modifier = Modifier.fillMaxSize()) {
-                            BottomProgressiveScrim(
-                                hazeState = activeTabHazeState,
-                                extraHeight = 112.dp
-                            )
-                            ExpressiveFloatingNavBar(
-                                currentTab = currentTab,
-                                liveMatchesCount = liveMatchesCount,
-                                onSelect = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); currentTab = it },
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .navigationBarsPadding()
-                                    .padding(horizontal = 16.dp, vertical = 10.dp)
-                            )
                         }
                     }
                 }
@@ -850,6 +837,12 @@ private fun ExpressiveFloatingNavBar(
                     label = "nav_pill_scale"
                 )
 
+                val horizontalPadding by animateDpAsState(
+                    targetValue = if (selected) 20.dp else 12.dp,
+                    animationSpec = motionScheme.fastSpatialSpec(),
+                    label = "nav_pill_hpad"
+                )
+
                 Box(
                     modifier = Modifier
                         .height(54.dp)
@@ -867,7 +860,7 @@ private fun ExpressiveFloatingNavBar(
                             interactionSource = interactionSource,
                             indication = ripple(bounded = true, color = MaterialTheme.colorScheme.primary)
                         )
-                        .padding(horizontal = if (selected) 20.dp else 12.dp)
+                        .padding(horizontal = horizontalPadding)
                         .testTag("nav_tab_${tab.route}"),
                     contentAlignment = Alignment.Center
                 ) {
