@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.local.PulseSportDatabase
 import com.example.data.model.AlertSettings
 import com.example.data.model.AlertType
+import com.example.data.model.FavoriteTeam
 import com.example.data.model.FollowedMatch
 import com.example.data.model.HighlightVideo
 import com.example.data.model.MatchDetail
@@ -17,6 +18,8 @@ import com.example.data.model.NotificationRecord
 import com.example.data.model.ScoreAlertEvent
 import com.example.data.model.SportLeague
 import com.example.data.model.StandingGroup
+import com.example.data.model.StandingRow
+import com.example.data.model.TeamScheduleInfo
 import com.example.data.remote.EspnApiService
 import com.example.data.repository.SportsRepository
 import com.example.notifications.LiveNotificationHelper
@@ -48,6 +51,7 @@ import java.util.Locale
 data class ScoreboardUiState(
     val matches: List<MatchItem> = emptyList(),
     val selectedLeague: SportLeague = SportLeague.ALL,
+    val selectedStatusFilter: MatchStatus? = null,
     val selectedDateOffset: Int = 0, // -1 yesterday, 0 today, +1 tomorrow
     val showFollowedOnly: Boolean = false,
     val searchQuery: String = "",
@@ -60,6 +64,14 @@ data class ScoreboardUiState(
 data class MatchDetailUiState(
     val isLoading: Boolean = false,
     val detail: MatchDetail? = null,
+    val errorMessage: String? = null
+)
+
+data class TeamScheduleUiState(
+    val league: SportLeague = SportLeague.NBA,
+    val row: StandingRow? = null,
+    val isLoading: Boolean = false,
+    val info: TeamScheduleInfo? = null,
     val errorMessage: String? = null
 )
 
@@ -112,6 +124,15 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
     val followedMatches: StateFlow<List<FollowedMatch>> = repository.followedMatchesFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val pinnedLeagueIds: StateFlow<List<String>> = repository.pinnedLeagueIdsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val favoriteTeams: StateFlow<List<FavoriteTeam>> = repository.favoriteTeamsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _teamScheduleState = MutableStateFlow(TeamScheduleUiState())
+    val teamScheduleState: StateFlow<TeamScheduleUiState> = _teamScheduleState.asStateFlow()
+
     val notificationLogs: StateFlow<List<NotificationRecord>> = repository.notificationLogsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -124,6 +145,7 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
     private var pollingJob: Job? = null
     private var scoreRefreshJob: Job? = null
     private var detailLoadJob: Job? = null
+    private var teamScheduleJob: Job? = null
     private var standingsLoadJob: Job? = null
     private var newsLoadJob: Job? = null
     private var isForeground: Boolean = true
@@ -188,16 +210,21 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
 
     fun startPolling() {
         pollingJob?.cancel()
+        pollingJob = null
         if (!isForeground) return
+        val configuredSec = settings.value.autoPollSeconds
+        if (configuredSec <= 0) return
         pollingJob = viewModelScope.launch {
             while (isActive && isForeground) {
-                val baseSec = settings.value.autoPollSeconds.coerceIn(10, 120)
+                val rawSec = settings.value.autoPollSeconds
+                if (rawSec <= 0) break
+                val baseSec = rawSec.coerceIn(10, 120)
                 val hasLive = _scoreboardState.value.matches.any { it.status == MatchStatus.LIVE }
                 val effectiveBase = if (hasLive) baseSec else maxOf(baseSec, 45)
                 val backoffFactor = 1 shl consecutiveFailures.coerceAtMost(2) // 1x, 2x, 4x
                 val nextDelaySec = (effectiveBase * backoffFactor).coerceAtMost(120)
                 delay(nextDelaySec * 1000L)
-                if (isForeground && _scoreboardState.value.selectedDateOffset == 0) {
+                if (isForeground && _scoreboardState.value.selectedDateOffset == 0 && settings.value.autoPollSeconds > 0) {
                     refreshScores(isManual = false, silent = true, forceRefresh = false)
                 }
             }
@@ -210,6 +237,10 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
 
     fun selectLeagueFilter(league: SportLeague) {
         _scoreboardState.update { it.copy(selectedLeague = league) }
+    }
+
+    fun selectStatusFilter(status: MatchStatus?) {
+        _scoreboardState.update { it.copy(selectedStatusFilter = status) }
     }
 
     fun toggleFollowedOnly() {
@@ -516,9 +547,84 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun togglePinLeague(league: SportLeague) {
+        if (league == SportLeague.ALL) return
+        val currentlyPinned = league.id in pinnedLeagueIds.value
+        viewModelScope.launch {
+            repository.togglePinLeague(league, currentlyPinned)
+            _snackbarMessage.tryEmit(
+                if (currentlyPinned) "已取消置頂 ${league.shortName}"
+                else "已置頂 ${league.shortName} 到最前面"
+            )
+        }
+    }
+
+    fun toggleFavoriteTeam(
+        teamId: String,
+        leagueId: String,
+        name: String,
+        abbreviation: String,
+        logoUrl: String?,
+        colorHex: String?
+    ) {
+        val key = "${leagueId}_$teamId"
+        val isFav = favoriteTeams.value.any { it.teamKey == key }
+        viewModelScope.launch {
+            repository.toggleFavoriteTeam(teamId, leagueId, name, abbreviation, logoUrl, colorHex, isFav)
+            _snackbarMessage.tryEmit(
+                if (isFav) "已取消追蹤 $name"
+                else "已加入喜愛球隊：$name"
+            )
+        }
+    }
+
+    fun removeFavoriteTeam(teamKey: String) {
+        viewModelScope.launch {
+            repository.removeFavoriteTeam(teamKey)
+        }
+    }
+
+    fun openTeamSchedule(league: SportLeague, row: StandingRow) {
+        teamScheduleJob?.cancel()
+        _teamScheduleState.value = TeamScheduleUiState(
+            league = league,
+            row = row,
+            isLoading = true,
+            info = null,
+            errorMessage = null
+        )
+        teamScheduleJob = viewModelScope.launch {
+            repository.fetchTeamSchedule(league, row)
+                .onSuccess { info ->
+                    _teamScheduleState.update {
+                        if (it.row?.teamId == row.teamId) it.copy(isLoading = false, info = info)
+                        else it
+                    }
+                }
+                .onFailure {
+                    _teamScheduleState.update {
+                        if (it.row?.teamId == row.teamId) it.copy(isLoading = false, errorMessage = "暫時無法載入球隊賽程")
+                        else it
+                    }
+                }
+        }
+    }
+
+    fun closeTeamSchedule() {
+        teamScheduleJob?.cancel()
+        _teamScheduleState.value = TeamScheduleUiState()
+    }
+
     fun updateSettings(transform: (AlertSettings) -> AlertSettings) {
         viewModelScope.launch {
             repository.updateSettings(transform(settings.value))
+        }
+    }
+
+    fun resetSettings() {
+        viewModelScope.launch {
+            repository.updateSettings(AlertSettings())
+            _snackbarMessage.emit("已還原預設設定")
         }
     }
 
@@ -552,7 +658,7 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
 
             val event = ScoreAlertEvent(
                 match = sampleMatch,
-                title = "極速賽事即時推播 • ${sampleMatch.league.shortName}",
+                title = "Sports Scores 即時推播 • ${sampleMatch.league.shortName}",
                 body = "${sampleMatch.awayTeam.shortName} ${sampleMatch.awayTeam.scoreText} : ${sampleMatch.homeTeam.scoreText} ${sampleMatch.homeTeam.shortName} • ${sampleMatch.statusDetail}",
                 type = AlertType.TEST
             )
@@ -582,6 +688,7 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
         pollingJob?.cancel()
         scoreRefreshJob?.cancel()
         detailLoadJob?.cancel()
+        teamScheduleJob?.cancel()
         standingsLoadJob?.cancel()
         newsLoadJob?.cancel()
     }

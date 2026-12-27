@@ -1,7 +1,10 @@
 package com.example
 
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
+import android.util.Log
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -18,7 +21,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -74,6 +76,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -84,6 +87,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.MatchStatus
 import com.example.notifications.LiveNotificationHelper
+import com.example.ui.components.BottomProgressiveScrim
 import com.example.ui.components.LocalAnimatedVisibilityScope
 import com.example.ui.components.LocalSharedTransitionScope
 import com.example.ui.i18n.AppLanguage
@@ -98,16 +102,21 @@ import com.example.ui.screens.ScoresScreen
 import com.example.ui.screens.StandingsNewsScreen
 import com.example.ui.theme.PulseSportTheme
 import com.example.ui.viewmodel.PulseSportViewModel
+import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+
+private object NoOpHapticFeedback : HapticFeedback {
+    override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) = Unit
+}
 
 enum class MainTab(
     val route: String,
-    val selectedIcon: ImageVector,
-    val unselectedIcon: ImageVector
+    val icon: ImageVector
 ) {
-    SCORES("scores", Icons.Rounded.SportsScore, Icons.Rounded.SportsScore),
-    STANDINGS("standings", Icons.Rounded.Leaderboard, Icons.Rounded.Leaderboard),
-    NEWS("news", Icons.Rounded.Newspaper, Icons.Rounded.Newspaper);
+    SCORES("scores", Icons.Rounded.SportsScore),
+    STANDINGS("standings", Icons.Rounded.Leaderboard),
+    NEWS("news", Icons.Rounded.Newspaper);
 
     fun label(strings: AppStrings): String = when (this) {
         SCORES -> strings.navScores
@@ -123,6 +132,22 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.setFlags(
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
+        )
+        val hasVulkan11 = packageManager.hasSystemFeature(
+            PackageManager.FEATURE_VULKAN_HARDWARE_VERSION,
+            0x401000
+        )
+        val hasVulkanLevel1 = packageManager.hasSystemFeature(
+            PackageManager.FEATURE_VULKAN_HARDWARE_LEVEL,
+            1
+        )
+        Log.i(
+            "VulkanRenderer",
+            "HW acceleration enabled (vulkan1.1=$hasVulkan11, level1=$hasVulkanLevel1)"
+        )
         enableEdgeToEdge()
         handleDeepLink(intent)
 
@@ -134,9 +159,17 @@ class MainActivity : ComponentActivity() {
             val localizedStrings = remember(resolvedLanguage) {
                 stringsForLanguage(resolvedLanguage)
             }
-            CompositionLocalProvider(LocalAppStrings provides localizedStrings) {
+            val defaultHaptic = LocalHapticFeedback.current
+            val effectiveHaptic = if (settings.hapticsEnabled) defaultHaptic else NoOpHapticFeedback
+            val useSystemTheme = settings.themeMode == "SYSTEM"
+            val darkTheme = settings.themeMode == "DARK"
+            CompositionLocalProvider(
+                LocalAppStrings provides localizedStrings,
+                LocalHapticFeedback provides effectiveHaptic
+            ) {
                 PulseSportTheme(
-                    darkTheme = settings.darkTheme,
+                    darkTheme = darkTheme,
+                    useSystemTheme = useSystemTheme,
                     dynamicColor = settings.dynamicColor
                 ) {
                     PulseSportAppRoot(
@@ -190,6 +223,11 @@ private fun PulseSportAppRoot(
     val detailState by viewModel.detailState.collectAsStateWithLifecycle()
     val standingsNewsState by viewModel.standingsNewsState.collectAsStateWithLifecycle()
     val followedMatches by viewModel.followedMatches.collectAsStateWithLifecycle()
+    val pinnedLeagueIds by viewModel.pinnedLeagueIds.collectAsStateWithLifecycle()
+    val favoriteTeams by viewModel.favoriteTeams.collectAsStateWithLifecycle()
+    val favTeamKeys = remember(favoriteTeams) { favoriteTeams.map { it.teamKey }.toSet() }
+    val pinnedLeagueSet = remember(pinnedLeagueIds) { pinnedLeagueIds.toSet() }
+    val teamScheduleState by viewModel.teamScheduleState.collectAsStateWithLifecycle()
     val notificationLogs by viewModel.notificationLogs.collectAsStateWithLifecycle()
     val unreadCount by viewModel.unreadAlertCount.collectAsStateWithLifecycle()
     val newsTranslations by viewModel.newsTranslations.collectAsStateWithLifecycle()
@@ -206,6 +244,15 @@ private fun PulseSportAppRoot(
     val haptic = LocalHapticFeedback.current
     var openMatchId by rememberSaveable { mutableStateOf<String?>(null) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+
+    val scoresHazeState = rememberHazeState()
+    val standingsHazeState = rememberHazeState()
+    val newsHazeState = rememberHazeState()
+    val activeTabHazeState = when (currentTab) {
+        MainTab.SCORES -> scoresHazeState
+        MainTab.STANDINGS -> standingsHazeState
+        MainTab.NEWS -> newsHazeState
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -339,6 +386,8 @@ private fun PulseSportAppRoot(
                                                 isFollowed = isFollowed,
                                                 onBack = { openMatchId = null },
                                                 onToggleFollow = viewModel::toggleFollowMatch,
+                                                favoriteTeamKeys = favTeamKeys,
+                                                onToggleFavoriteTeam = viewModel::toggleFavoriteTeam,
                                                 modifier = Modifier.fillMaxSize()
                                             )
                                         }
@@ -360,7 +409,12 @@ private fun PulseSportAppRoot(
                                                 onMarkRead = viewModel::markNotificationRead,
                                                 onMarkAllRead = viewModel::markAllNotificationsRead,
                                                 onClearLogs = viewModel::clearNotifications,
-                                                onOpenMatch = openMatch
+                                                onOpenMatch = openMatch,
+                                                pinnedLeagueIds = pinnedLeagueIds,
+                                                favoriteTeams = favoriteTeams,
+                                                onUnpinLeague = viewModel::togglePinLeague,
+                                                onRemoveFavoriteTeam = viewModel::removeFavoriteTeam,
+                                                onResetSettings = viewModel::resetSettings
                                             )
                                         }
 
@@ -390,7 +444,13 @@ private fun PulseSportAppRoot(
                                                             viewModel.loadNews(lg)
                                                         },
                                                         unreadAlertCount = unreadCount,
-                                                        onOpenSettings = openSettings
+                                                        onOpenSettings = openSettings,
+                                                        pinnedLeagueIds = pinnedLeagueIds,
+                                                        favoriteTeams = favoriteTeams,
+                                                        onSelectStatusFilter = viewModel::selectStatusFilter,
+                                                        onTogglePinLeague = viewModel::togglePinLeague,
+                                                        hideSpoilers = settings.hideSpoilers,
+                                                        hazeState = scoresHazeState
                                                     )
 
                                                     MainTab.STANDINGS -> StandingsNewsScreen(
@@ -398,7 +458,15 @@ private fun PulseSportAppRoot(
                                                         onSelectStandingsLeague = viewModel::loadStandings,
                                                         onRefresh = viewModel::refreshStandingsAndNews,
                                                         unreadAlertCount = unreadCount,
-                                                        onOpenSettings = openSettings
+                                                        onOpenSettings = openSettings,
+                                                        pinnedLeagueIds = pinnedLeagueSet,
+                                                        favoriteTeamKeys = favTeamKeys,
+                                                        teamScheduleState = teamScheduleState,
+                                                        onTeamClick = viewModel::openTeamSchedule,
+                                                        onCloseTeamSchedule = viewModel::closeTeamSchedule,
+                                                        onToggleFavoriteTeam = viewModel::toggleFavoriteTeam,
+                                                        onOpenMatch = openMatch,
+                                                        hazeState = standingsHazeState
                                                     )
 
                                                     MainTab.NEWS -> NewsScreen(
@@ -426,7 +494,8 @@ private fun PulseSportAppRoot(
                                                             )
                                                         },
                                                         unreadAlertCount = unreadCount,
-                                                        onOpenSettings = openSettings
+                                                        onOpenSettings = openSettings,
+                                                        hazeState = newsHazeState
                                                     )
                                                 }
                                             }
@@ -438,21 +507,9 @@ private fun PulseSportAppRoot(
                     }
 
                     if (!isExpanded && showTopLevelChrome) {
-                        val scrimBase = MaterialTheme.colorScheme.background
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .height(88.dp)
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(
-                                            Color.Transparent,
-                                            scrimBase.copy(alpha = 0.45f),
-                                            scrimBase.copy(alpha = 0.78f)
-                                        )
-                                    )
-                                )
+                        BottomProgressiveScrim(
+                            hazeState = activeTabHazeState,
+                            extraHeight = 112.dp
                         )
                         ExpressiveFloatingNavBar(
                             currentTab = currentTab,
@@ -461,7 +518,7 @@ private fun PulseSportAppRoot(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .navigationBarsPadding()
-                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                                .padding(horizontal = 16.dp, vertical = 10.dp)
                         )
                     }
                 }
@@ -480,16 +537,13 @@ private fun ExpressiveFloatingNavBar(
 ) {
     val strings = appStrings
     val motionScheme = MaterialTheme.motionScheme
+    val navSurfaceColor = MaterialTheme.colorScheme.surfaceContainerHighest
     Surface(
         modifier = modifier,
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
-        tonalElevation = 4.dp,
-        shadowElevation = 6.dp,
-        border = BorderStroke(
-            width = 0.75.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)
-        )
+        color = navSurfaceColor.copy(alpha = 0.88f),
+        tonalElevation = 6.dp,
+        shadowElevation = 8.dp
     ) {
         Row(
             modifier = Modifier
@@ -549,7 +603,7 @@ private fun ExpressiveFloatingNavBar(
                             label = tabLabel,
                             hasLiveDot = tab == MainTab.SCORES && liveMatchesCount > 0,
                             tint = iconTint,
-                            dotRingColor = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+                            dotRingColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh
                         )
                         AnimatedVisibility(visible = selected) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -571,6 +625,7 @@ private fun ExpressiveFloatingNavBar(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun TabIconWithBadge(
     tab: MainTab,
@@ -580,14 +635,23 @@ private fun TabIconWithBadge(
     tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     dotRingColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh
 ) {
-    val icon = if (selected) tab.selectedIcon else tab.unselectedIcon
+    val iconScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (selected) 1.08f else 1f,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "tab_icon_scale"
+    )
     if (hasLiveDot) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
-                imageVector = icon,
+                imageVector = tab.icon,
                 contentDescription = label,
                 tint = tint,
-                modifier = Modifier.size(23.dp)
+                modifier = Modifier
+                    .size(23.dp)
+                    .graphicsLayer {
+                        scaleX = iconScale
+                        scaleY = iconScale
+                    }
             )
             Box(
                 modifier = Modifier
@@ -603,10 +667,15 @@ private fun TabIconWithBadge(
         }
     } else {
         Icon(
-            imageVector = icon,
+            imageVector = tab.icon,
             contentDescription = label,
             tint = tint,
-            modifier = Modifier.size(23.dp)
+            modifier = Modifier
+                .size(23.dp)
+                .graphicsLayer {
+                    scaleX = iconScale
+                    scaleY = iconScale
+                }
         )
     }
 }

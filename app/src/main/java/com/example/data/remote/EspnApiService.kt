@@ -39,6 +39,13 @@ interface EspnApiService {
         @Query("limit") limit: Int = 18
     ): ResponseBody
 
+    @GET("apis/site/v2/sports/{sport}/{league}/teams/{teamId}/schedule")
+    suspend fun getTeamSchedule(
+        @Path("sport") sport: String,
+        @Path("league") league: String,
+        @Path("teamId") teamId: String
+    ): ResponseBody
+
     @GET
     suspend fun fetchRawUrl(@Url url: String): ResponseBody
 
@@ -59,7 +66,7 @@ interface EspnApiService {
                 .readTimeout(14, TimeUnit.SECONDS)
                 .addInterceptor { chain ->
                     val req = chain.request().newBuilder()
-                        .header("User-Agent", "PulseSport/1.0 (Android)")
+                        .header("User-Agent", "SportsScores/1.0 (Android)")
                         .header("Accept", "application/json, application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8")
                         .build()
                     chain.proceed(req)

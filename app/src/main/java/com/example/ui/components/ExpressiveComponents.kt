@@ -12,10 +12,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,8 +34,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Pool
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.SportsBaseball
 import androidx.compose.material.icons.rounded.SportsBasketball
 import androidx.compose.material.icons.rounded.SportsFootball
@@ -316,12 +316,12 @@ fun PulsingLivePill(
     Row(
         modifier = modifier
             .clip(CircleShape)
-            .background(liveColor.copy(alpha = 0.14f))
+            .background(liveColor.copy(alpha = 0.18f))
             .padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(liveColor))
+        PulsingLiveDot(size = 7.dp, color = liveColor)
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
@@ -380,6 +380,7 @@ fun LeagueFilterRow(
     totalCounts: Map<SportLeague, Int> = emptyMap(),
     onSelect: (SportLeague) -> Unit,
     modifier: Modifier = Modifier,
+    pinnedLeagueIds: Set<String> = emptySet(),
     showFollowedChip: Boolean = false,
     followedSelected: Boolean = false,
     followedCount: Int = 0,
@@ -387,16 +388,18 @@ fun LeagueFilterRow(
 ) {
     val strings = appStrings
     val liveColor = MaterialTheme.colorScheme.error
-    val sortedLeagues = remember(leagues, selectedLeague, liveCounts, totalCounts) {
-        if (liveCounts.isEmpty() && totalCounts.isEmpty()) {
+    val sortedLeagues = remember(leagues, selectedLeague, liveCounts, totalCounts, pinnedLeagueIds) {
+        if (liveCounts.isEmpty() && totalCounts.isEmpty() && pinnedLeagueIds.isEmpty()) {
             leagues
         } else {
             leagues.sortedByDescending { lg ->
                 val live = liveCounts[lg] ?: 0
                 val total = totalCounts[lg] ?: 0
+                val isPinned = lg.id in pinnedLeagueIds
                 when {
                     lg == SportLeague.ALL -> 100_000
                     lg == selectedLeague -> 50_000
+                    isPinned -> 25_000 + live * 100 + total
                     live > 0 -> 10_000 + live
                     total > 0 -> 1_000 + total
                     else -> 0
@@ -456,6 +459,7 @@ fun LeagueFilterRow(
             val selected = league == selectedLeague
             val liveCount = liveCounts[league] ?: 0
             val showLiveDot = league != SportLeague.ALL && liveCount > 0
+            val isPinned = league.id in pinnedLeagueIds
             FilterChip(
                 selected = selected,
                 onClick = { onSelect(league) },
@@ -471,8 +475,16 @@ fun LeagueFilterRow(
                 label = {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
+                        if (isPinned) {
+                            Icon(
+                                imageVector = Icons.Rounded.PushPin,
+                                contentDescription = null,
+                                tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(12.dp)
+                            )
+                        }
                         Text(
                             text = league.localizedShortName(strings.language),
                             style = MaterialTheme.typography.labelLarge,
@@ -492,9 +504,21 @@ fun LeagueFilterRow(
                     }
                 },
                 colors = FilterChipDefaults.filterChipColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    iconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    containerColor = if (isPinned) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainer
+                    },
+                    labelColor = if (isPinned) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    iconColor = if (isPinned) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                     selectedContainerColor = MaterialTheme.colorScheme.primary,
                     selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
                     selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary
@@ -513,7 +537,8 @@ fun FeaturedLiveHeroCard(
     onWatchClick: () -> Unit,
     onToggleFollow: () -> Unit,
     modifier: Modifier = Modifier,
-    applyHorizontalPadding: Boolean = true
+    applyHorizontalPadding: Boolean = true,
+    hideSpoilers: Boolean = false
 ) {
     val primary = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.secondary
@@ -525,23 +550,6 @@ fun FeaturedLiveHeroCard(
     val awayLeading = match.awayTeam.isWinner || match.awayTeam.score > match.homeTeam.score
     val homeLeading = match.homeTeam.isWinner || match.homeTeam.score > match.awayTeam.score
     val isTied = !awayLeading && !homeLeading
-    val borderBrush = if (isLive) {
-        Brush.horizontalGradient(
-            colors = listOf(
-                awayColor.copy(alpha = 0.55f),
-                primary.copy(alpha = 0.35f),
-                homeColor.copy(alpha = 0.55f)
-            )
-        )
-    } else {
-        Brush.horizontalGradient(
-            colors = listOf(
-                awayColor.copy(alpha = 0.24f),
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.34f),
-                homeColor.copy(alpha = 0.24f)
-            )
-        )
-    }
 
     Surface(
         onClick = onWatchClick,
@@ -629,6 +637,13 @@ fun FeaturedLiveHeroCard(
                                 style = MaterialTheme.typography.headlineMedium,
                                 color = primary,
                                 fontWeight = FontWeight.ExtraBold
+                            )
+                        } else if (hideSpoilers) {
+                            Text(
+                                text = "•• : ••",
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.Bold
                             )
                         } else {
                             Row(
@@ -789,14 +804,24 @@ fun MatchScoreCard(
     onClick: () -> Unit,
     onToggleFollow: () -> Unit,
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(22.dp)
+    shape: Shape = RoundedCornerShape(22.dp),
+    favoriteTeamKeys: Set<String> = emptySet(),
+    hideSpoilers: Boolean = false
 ) {
     val isLive = match.status == MatchStatus.LIVE
     val liveColor = MaterialTheme.colorScheme.error
-    val awayAccent = if (isLive) {
+    val awayFav = "${match.league.id}_${match.awayTeam.id}" in favoriteTeamKeys
+    val homeFav = "${match.league.id}_${match.homeTeam.id}" in favoriteTeamKeys
+    val hasFavTeam = awayFav || homeFav
+    val favColor = when {
+        homeFav -> readableTeamAccent(match.homeTeam.colorHex, MaterialTheme.colorScheme.primary)
+        awayFav -> readableTeamAccent(match.awayTeam.colorHex, MaterialTheme.colorScheme.primary)
+        else -> MaterialTheme.colorScheme.primary
+    }
+    val awayAccent = if (isLive || awayFav) {
         parseTeamAccent(match.awayTeam.colorHex, MaterialTheme.colorScheme.secondary)
     } else Color.Transparent
-    val homeAccent = if (isLive) {
+    val homeAccent = if (isLive || homeFav) {
         parseTeamAccent(match.homeTeam.colorHex, MaterialTheme.colorScheme.primary)
     } else Color.Transparent
 
@@ -807,20 +832,24 @@ fun MatchScoreCard(
             .sharedMatchBounds(MatchSharedElementKey(match.id, MatchSharedElementPart.CARD))
             .testTag("match_card_${match.id}"),
         shape = shape,
-        color = if (isLive) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainer
+        color = when {
+            isLive -> MaterialTheme.colorScheme.surfaceContainerHighest
+            hasFavTeam -> MaterialTheme.colorScheme.surfaceContainerHigh
+            else -> MaterialTheme.colorScheme.surfaceContainer
+        }
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(
-                    if (isLive) {
+                    if (isLive || hasFavTeam) {
                         Modifier.drawBehind {
                             drawRect(
                                 brush = Brush.horizontalGradient(
                                     colors = listOf(
-                                        awayAccent.copy(alpha = 0.12f),
+                                        awayAccent.copy(alpha = if (awayFav) 0.22f else if (isLive) 0.14f else 0f),
                                         Color.Transparent,
-                                        homeAccent.copy(alpha = 0.12f)
+                                        homeAccent.copy(alpha = if (homeFav) 0.22f else if (isLive) 0.14f else 0f)
                                     )
                                 )
                             )
@@ -911,7 +940,9 @@ fun MatchScoreCard(
                         status = match.status,
                         isLeading = awayStrictLead,
                         isTied = isTied,
-                        showLinescores = showInlineLinescores,
+                        isFavorite = awayFav,
+                        showLinescores = showInlineLinescores && !hideSpoilers,
+                        hideSpoilers = hideSpoilers,
                         logoModifier = Modifier.sharedMatchElement(
                             MatchSharedElementKey(match.id, MatchSharedElementPart.AWAY_LOGO)
                         )
@@ -921,7 +952,9 @@ fun MatchScoreCard(
                         status = match.status,
                         isLeading = homeStrictLead,
                         isTied = isTied,
-                        showLinescores = showInlineLinescores,
+                        isFavorite = homeFav,
+                        showLinescores = showInlineLinescores && !hideSpoilers,
+                        hideSpoilers = hideSpoilers,
                         logoModifier = Modifier.sharedMatchElement(
                             MatchSharedElementKey(match.id, MatchSharedElementPart.HOME_LOGO)
                         )
@@ -991,10 +1024,13 @@ private fun TeamScoreLine(
     status: MatchStatus,
     isLeading: Boolean,
     isTied: Boolean = false,
+    isFavorite: Boolean = false,
     showLinescores: Boolean = false,
+    hideSpoilers: Boolean = false,
     logoModifier: Modifier = Modifier
 ) {
-    val highlightRow = status == MatchStatus.UPCOMING || status == MatchStatus.LIVE || isLeading || isTied
+    val highlightRow = hideSpoilers || status == MatchStatus.UPCOMING || status == MatchStatus.LIVE || isLeading || isTied
+    val favTint = if (isFavorite) readableTeamAccent(team.colorHex, MaterialTheme.colorScheme.primary) else MaterialTheme.colorScheme.primary
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -1010,11 +1046,11 @@ private fun TeamScoreLine(
             TeamLogoBadge(
                 team = team,
                 size = 34.dp,
-                modifier = logoModifier.alpha(if (status == MatchStatus.FINAL && !isLeading && !isTied) 0.58f else 1f)
+                modifier = logoModifier.alpha(if (!hideSpoilers && status == MatchStatus.FINAL && !isLeading && !isTied) 0.58f else 1f)
             )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 modifier = Modifier.weight(1f)
             ) {
                 Text(
@@ -1025,11 +1061,19 @@ private fun TeamScoreLine(
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
                     },
-                    fontWeight = if ((status == MatchStatus.FINAL || status == MatchStatus.LIVE) && isLeading) FontWeight.Bold else FontWeight.Medium,
+                    fontWeight = if (!hideSpoilers && (status == MatchStatus.FINAL || status == MatchStatus.LIVE) && isLeading) FontWeight.Bold else FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
+                if (isFavorite) {
+                    Icon(
+                        imageVector = Icons.Rounded.Favorite,
+                        contentDescription = null,
+                        tint = favTint,
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
                 if (team.record.isNotBlank()) {
                     Text(
                         text = team.record,
@@ -1063,17 +1107,25 @@ private fun TeamScoreLine(
                     modifier = Modifier.widthIn(min = 34.dp),
                     contentAlignment = Alignment.CenterEnd
                 ) {
-                    RollingScoreText(
-                        scoreText = team.scoreText,
-                        isLeading = isLeading || isTied,
-                        animate = false,
-                        color = when {
-                            status == MatchStatus.LIVE && isLeading -> MaterialTheme.colorScheme.primary
-                            status == MatchStatus.LIVE && isTied -> MaterialTheme.colorScheme.onSurface
-                            isLeading || isTied -> MaterialTheme.colorScheme.onSurface
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.48f)
-                        }
-                    )
+                    if (hideSpoilers) {
+                        Text(
+                            text = "••",
+                            style = ClockMonoStyle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+                        )
+                    } else {
+                        RollingScoreText(
+                            scoreText = team.scoreText,
+                            isLeading = isLeading || isTied,
+                            animate = false,
+                            color = when {
+                                status == MatchStatus.LIVE && isLeading -> MaterialTheme.colorScheme.primary
+                                status == MatchStatus.LIVE && isTied -> MaterialTheme.colorScheme.onSurface
+                                isLeading || isTied -> MaterialTheme.colorScheme.onSurface
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.48f)
+                            }
+                        )
+                    }
                 }
             }
         }

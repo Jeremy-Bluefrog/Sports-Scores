@@ -173,6 +173,66 @@ data class HighlightVideo(
 )
 
 @Immutable
+data class PlayerStatLine(
+    val playerName: String,
+    val shortName: String,
+    val position: String,
+    val headshotUrl: String?,
+    val stats: List<String>,
+    val isStarter: Boolean
+)
+
+@Immutable
+data class PlayerBoxScoreGroup(
+    val teamId: String,
+    val teamName: String,
+    val teamAbbr: String,
+    val teamColorHex: String?,
+    val labels: List<String>,
+    val players: List<PlayerStatLine>
+)
+
+@Immutable
+data class RecentFormGame(
+    val eventId: String,
+    val opponentAbbr: String,
+    val opponentName: String,
+    val opponentLogoUrl: String?,
+    val dateLabel: String,
+    val isHome: Boolean,
+    val scoreText: String,
+    val outcome: String // "W", "L", "D", or ""
+)
+
+@Immutable
+data class TeamScheduleGame(
+    val matchId: String,
+    val eventId: String,
+    val opponentAbbr: String,
+    val opponentName: String,
+    val opponentLogoUrl: String?,
+    val dateLabel: String,
+    val isHome: Boolean,
+    val status: MatchStatus,
+    val scoreText: String,
+    val outcome: String // "W", "L", "D", or ""
+)
+
+@Immutable
+data class TeamScheduleInfo(
+    val teamId: String,
+    val league: SportLeague,
+    val teamName: String,
+    val teamAbbr: String,
+    val logoUrl: String?,
+    val colorHex: String?,
+    val record: String,
+    val standingSummary: String,
+    val recentGames: List<TeamScheduleGame>,
+    val upcomingGames: List<TeamScheduleGame>
+)
+
+@Immutable
 data class MatchDetail(
     val match: MatchItem,
     val plays: List<PlayEvent>,
@@ -181,7 +241,11 @@ data class MatchDetail(
     val videos: List<HighlightVideo>,
     val winProbHome: List<Float>,
     val attendance: String?,
-    val officials: List<String> = emptyList()
+    val officials: List<String> = emptyList(),
+    val playerBoxScores: List<PlayerBoxScoreGroup> = emptyList(),
+    val awayRecentForm: List<RecentFormGame> = emptyList(),
+    val homeRecentForm: List<RecentFormGame> = emptyList(),
+    val seasonSeriesSummary: String? = null
 )
 
 @Immutable
@@ -255,7 +319,10 @@ data class AlertSettings(
     val autoPollSeconds: Int = 15,
     val darkTheme: Boolean = true,
     val dynamicColor: Boolean = true,
-    val languageCode: String = ""
+    val languageCode: String = "",
+    val themeMode: String = "SYSTEM",
+    val hideSpoilers: Boolean = false,
+    val hapticsEnabled: Boolean = true
 )
 
 @Immutable
@@ -266,6 +333,18 @@ data class FollowedMatch(
     val alertScoring: Boolean = true,
     val alertKickoff: Boolean = true,
     val alertFinal: Boolean = true,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Immutable
+data class FavoriteTeam(
+    val teamKey: String,
+    val teamId: String,
+    val leagueId: String,
+    val name: String,
+    val abbreviation: String,
+    val logoUrl: String?,
+    val colorHex: String?,
     val createdAt: Long = System.currentTimeMillis()
 )
 

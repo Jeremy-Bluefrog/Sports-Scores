@@ -72,6 +72,24 @@ data class FollowedMatchEntity(
     val createdAt: Long
 )
 
+@Entity(tableName = "pinned_leagues")
+data class PinnedLeagueEntity(
+    @PrimaryKey val leagueId: String,
+    val createdAt: Long
+)
+
+@Entity(tableName = "favorite_teams")
+data class FavoriteTeamEntity(
+    @PrimaryKey val teamKey: String,
+    val teamId: String,
+    val leagueId: String,
+    val name: String,
+    val abbreviation: String,
+    val logoUrl: String?,
+    val colorHex: String?,
+    val createdAt: Long
+)
+
 @Entity(tableName = "notification_logs")
 data class NotificationLogEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -96,7 +114,10 @@ data class AlertSettingsEntity(
     val autoPollSeconds: Int = 15,
     val darkTheme: Boolean = true,
     val dynamicColor: Boolean = true,
-    val languageCode: String = ""
+    val languageCode: String = "",
+    val themeMode: String = "SYSTEM",
+    val hideSpoilers: Boolean = false,
+    val hapticsEnabled: Boolean = true
 )
 
 @Dao
@@ -132,6 +153,30 @@ interface FollowedMatchDao {
 
     @Query("DELETE FROM followed_matches WHERE matchId = :matchId")
     suspend fun deleteById(matchId: String)
+}
+
+@Dao
+interface PinnedLeagueDao {
+    @Query("SELECT * FROM pinned_leagues ORDER BY createdAt ASC")
+    fun observeAll(): Flow<List<PinnedLeagueEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(item: PinnedLeagueEntity)
+
+    @Query("DELETE FROM pinned_leagues WHERE leagueId = :leagueId")
+    suspend fun deleteById(leagueId: String)
+}
+
+@Dao
+interface FavoriteTeamDao {
+    @Query("SELECT * FROM favorite_teams ORDER BY createdAt DESC")
+    fun observeAll(): Flow<List<FavoriteTeamEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(item: FavoriteTeamEntity)
+
+    @Query("DELETE FROM favorite_teams WHERE teamKey = :teamKey")
+    suspend fun deleteByKey(teamKey: String)
 }
 
 @Dao
@@ -175,9 +220,11 @@ interface AlertSettingsDao {
         CachedMatchEntity::class,
         FollowedMatchEntity::class,
         NotificationLogEntity::class,
-        AlertSettingsEntity::class
+        AlertSettingsEntity::class,
+        PinnedLeagueEntity::class,
+        FavoriteTeamEntity::class
     ],
-    version = 4,
+    version = 6,
     exportSchema = false
 )
 abstract class PulseSportDatabase : RoomDatabase() {
@@ -185,6 +232,8 @@ abstract class PulseSportDatabase : RoomDatabase() {
     abstract fun followedMatchDao(): FollowedMatchDao
     abstract fun notificationLogDao(): NotificationLogDao
     abstract fun alertSettingsDao(): AlertSettingsDao
+    abstract fun pinnedLeagueDao(): PinnedLeagueDao
+    abstract fun favoriteTeamDao(): FavoriteTeamDao
 
     companion object {
         @Volatile
@@ -213,13 +262,32 @@ abstract class PulseSportDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `pinned_leagues` (`leagueId` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`leagueId`))"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `favorite_teams` (`teamKey` TEXT NOT NULL, `teamId` TEXT NOT NULL, `leagueId` TEXT NOT NULL, `name` TEXT NOT NULL, `abbreviation` TEXT NOT NULL, `logoUrl` TEXT, `colorHex` TEXT, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`teamKey`))"
+                )
+            }
+        }
+
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE alert_settings ADD COLUMN themeMode TEXT NOT NULL DEFAULT 'SYSTEM'")
+                db.execSQL("ALTER TABLE alert_settings ADD COLUMN hideSpoilers INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE alert_settings ADD COLUMN hapticsEnabled INTEGER NOT NULL DEFAULT 1")
+            }
+        }
+
         fun getInstance(context: Context): PulseSportDatabase =
             INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     PulseSportDatabase::class.java,
                     "pulsesport.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .fallbackToDestructiveMigrationOnDowngrade(true)
                     .build()
                     .also { INSTANCE = it }

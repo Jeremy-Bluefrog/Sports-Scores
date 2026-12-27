@@ -3,11 +3,14 @@ package com.example.data.repository
 import android.net.Uri
 import com.example.data.local.AlertSettingsEntity
 import com.example.data.local.CachedMatchEntity
+import com.example.data.local.FavoriteTeamEntity
 import com.example.data.local.FollowedMatchEntity
 import com.example.data.local.NotificationLogEntity
+import com.example.data.local.PinnedLeagueEntity
 import com.example.data.local.PulseSportDatabase
 import com.example.data.model.AlertSettings
 import com.example.data.model.AlertType
+import com.example.data.model.FavoriteTeam
 import com.example.data.model.FollowedMatch
 import com.example.data.model.HighlightVideo
 import com.example.data.model.MatchDetail
@@ -20,7 +23,9 @@ import com.example.data.model.ScoreAlertEvent
 import com.example.data.model.SportCategory
 import com.example.data.model.SportLeague
 import com.example.data.model.StandingGroup
+import com.example.data.model.StandingRow
 import com.example.data.model.TeamInfo
+import com.example.data.model.TeamScheduleInfo
 import com.example.data.remote.EspnApiService
 import com.example.data.remote.EspnParser
 import com.example.data.remote.SwimmingRssParser
@@ -53,6 +58,7 @@ class SportsRepository(
     private val standingsCache = ConcurrentHashMap<String, CacheEntry<List<StandingGroup>>>()
     private val newsCache = ConcurrentHashMap<String, CacheEntry<Pair<List<NewsArticle>, List<HighlightVideo>>>>()
     private val detailCache = ConcurrentHashMap<String, CacheEntry<MatchDetail>>()
+    private val teamScheduleCache = ConcurrentHashMap<String, CacheEntry<TeamScheduleInfo>>()
     private val translationCache = ConcurrentHashMap<String, NewsTranslation>()
 
     private val ymdFormatter = object : ThreadLocal<SimpleDateFormat>() {
@@ -77,6 +83,25 @@ class SportsRepository(
                     alertScoring = it.alertScoring,
                     alertKickoff = it.alertKickoff,
                     alertFinal = it.alertFinal,
+                    createdAt = it.createdAt
+                )
+            }
+        }
+
+    val pinnedLeagueIdsFlow: Flow<List<String>> =
+        db.pinnedLeagueDao().observeAll().map { list -> list.map { it.leagueId } }
+
+    val favoriteTeamsFlow: Flow<List<FavoriteTeam>> =
+        db.favoriteTeamDao().observeAll().map { list ->
+            list.map {
+                FavoriteTeam(
+                    teamKey = it.teamKey,
+                    teamId = it.teamId,
+                    leagueId = it.leagueId,
+                    name = it.name,
+                    abbreviation = it.abbreviation,
+                    logoUrl = it.logoUrl,
+                    colorHex = it.colorHex,
                     createdAt = it.createdAt
                 )
             }
@@ -112,7 +137,10 @@ class SportsRepository(
                 autoPollSeconds = it.autoPollSeconds,
                 darkTheme = it.darkTheme,
                 dynamicColor = it.dynamicColor,
-                languageCode = it.languageCode
+                languageCode = it.languageCode,
+                themeMode = it.themeMode,
+                hideSpoilers = it.hideSpoilers,
+                hapticsEnabled = it.hapticsEnabled
             )
         } ?: AlertSettings()
     }
@@ -529,6 +557,80 @@ class SportsRepository(
         db.followedMatchDao().deleteById(matchId)
     }
 
+    suspend fun togglePinLeague(league: SportLeague, isCurrentlyPinned: Boolean) {
+        if (league == SportLeague.ALL) return
+        if (isCurrentlyPinned) {
+            db.pinnedLeagueDao().deleteById(league.id)
+        } else {
+            db.pinnedLeagueDao().upsert(
+                PinnedLeagueEntity(
+                    leagueId = league.id,
+                    createdAt = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+
+    suspend fun toggleFavoriteTeam(
+        teamId: String,
+        leagueId: String,
+        name: String,
+        abbreviation: String,
+        logoUrl: String?,
+        colorHex: String?,
+        isCurrentlyFavorite: Boolean
+    ) {
+        val key = "${leagueId}_$teamId"
+        if (isCurrentlyFavorite) {
+            db.favoriteTeamDao().deleteByKey(key)
+        } else {
+            db.favoriteTeamDao().upsert(
+                FavoriteTeamEntity(
+                    teamKey = key,
+                    teamId = teamId,
+                    leagueId = leagueId,
+                    name = name,
+                    abbreviation = abbreviation,
+                    logoUrl = logoUrl,
+                    colorHex = colorHex,
+                    createdAt = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+
+    suspend fun removeFavoriteTeam(teamKey: String) {
+        db.favoriteTeamDao().deleteByKey(teamKey)
+    }
+
+    suspend fun fetchTeamSchedule(
+        league: SportLeague,
+        row: StandingRow
+    ): Result<TeamScheduleInfo> = withContext(Dispatchers.IO) {
+        val cacheKey = "${league.id}_${row.teamId}"
+        val now = System.currentTimeMillis()
+        teamScheduleCache[cacheKey]?.takeIf { it.isFresh(now) }?.let {
+            return@withContext Result.success(it.data)
+        }
+        try {
+            val raw = api.getTeamSchedule(league.sportPath, league.leaguePath, row.teamId).use { it.string() }
+            val info = EspnParser.parseTeamSchedule(
+                json = raw,
+                league = league,
+                fallbackTeamId = row.teamId,
+                fallbackTeamName = row.teamName,
+                fallbackAbbr = row.abbreviation,
+                fallbackLogo = row.logoUrl
+            )
+            teamScheduleCache[cacheKey] = CacheEntry(info, now + STANDINGS_TTL_MS)
+            Result.success(info)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun logNotification(event: ScoreAlertEvent): Long =
         db.notificationLogDao().insert(
             NotificationLogEntity(
@@ -559,7 +661,10 @@ class SportsRepository(
                 autoPollSeconds = settings.autoPollSeconds,
                 darkTheme = settings.darkTheme,
                 dynamicColor = settings.dynamicColor,
-                languageCode = settings.languageCode
+                languageCode = settings.languageCode,
+                themeMode = settings.themeMode,
+                hideSpoilers = settings.hideSpoilers,
+                hapticsEnabled = settings.hapticsEnabled
             )
         )
     }

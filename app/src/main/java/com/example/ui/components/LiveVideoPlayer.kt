@@ -4,7 +4,6 @@ import android.net.Uri
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.annotation.OptIn
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,11 +39,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -55,8 +51,6 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
-import coil.compose.AsyncImage
-import com.example.R
 import com.example.ui.i18n.appStrings
 
 @OptIn(UnstableApi::class)
@@ -129,24 +123,23 @@ fun LiveVideoPlayerCard(
                 modifier = Modifier.fillMaxSize()
             )
         } else {
-            val previewPainter = if (LocalInspectionMode.current) {
-                painterResource(R.drawable.img_stream_backdrop)
-            } else null
-            Box(modifier = Modifier.fillMaxSize()) {
-                AsyncImage(
-                    model = R.drawable.img_stream_backdrop,
-                    contentDescription = null,
-                    placeholder = previewPainter,
-                    error = previewPainter,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
+            val errorAccent = MaterialTheme.colorScheme.primary
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color(0xFF131926), Color(0xFF090D16))
+                        )
+                    )
+            ) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(
-                            Brush.verticalGradient(
-                                colors = listOf(Color(0x99090D16), Color(0xD8090D16))
+                            Brush.radialGradient(
+                                colors = listOf(errorAccent.copy(alpha = 0.22f), Color.Transparent),
+                                radius = 420f
                             )
                         )
                 )
