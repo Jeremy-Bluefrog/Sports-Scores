@@ -1,0 +1,20 @@
+name: Apply update
+on:
+  push:
+    paths: ['update.zip']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          unzip -o update.zip
+          rm -f update.zip .github/workflows/apply-update.yml app/src/main/res/drawable/ic_launcher_foreground.xml
+          git config user.name "Jeremy"
+          git config user.email "jeremy1030623@gmail.com"
+          git add -A
+          git commit -m "feat(ui): Material 3 Expressive redesign, Google Sans Flex, tonal surfaces, performance" || echo nothing
+          git push
