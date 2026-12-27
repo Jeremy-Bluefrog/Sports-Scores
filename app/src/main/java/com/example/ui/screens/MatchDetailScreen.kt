@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import androidx.activity.BackEventCompat
+import androidx.activity.compose.PredictiveBackHandler
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedContent
@@ -43,6 +45,7 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Gavel
@@ -52,9 +55,11 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.PlayCircleFilled
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SportsScore
+import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroup
@@ -106,13 +111,15 @@ import com.example.data.model.PlayerBoxScoreGroup
 import com.example.data.model.RecentFormGame
 import com.example.data.model.TeamInfo
 import com.example.data.model.TeamStatRow
+import com.example.data.model.UserMatchPick
 import com.example.ui.components.LiveVideoPlayerCard
 import com.example.ui.components.MatchSharedElementKey
 import com.example.ui.components.MatchSharedElementPart
-import com.example.ui.components.MomentumSparkline
 import com.example.ui.components.PlayerAvatar
 import com.example.ui.components.PredictiveBackContainer
+import com.example.ui.components.PredictiveBackGestureController
 import com.example.ui.components.PulsingLivePill
+import com.example.ui.components.predictiveBackSurface
 import com.example.ui.components.RollingScoreText
 import com.example.ui.components.TeamLogoBadge
 import com.example.ui.components.leagueIcon
@@ -124,6 +131,14 @@ import com.example.ui.i18n.appStrings
 import com.example.ui.i18n.localizedDisplayName
 import com.example.ui.theme.ClockMonoStyle
 import com.example.ui.viewmodel.MatchDetailUiState
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.graphicsLayer
+import com.example.util.CalendarIntentHelper
+import androidx.compose.material3.minimumInteractiveComponentSize
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -134,6 +149,13 @@ fun MatchDetailScreen(
     onToggleFollow: (MatchItem) -> Unit,
     favoriteTeamKeys: Set<String> = emptySet(),
     onToggleFavoriteTeam: (teamId: String, leagueId: String, name: String, abbr: String, logoUrl: String?, colorHex: String?) -> Unit = { _, _, _, _, _, _ -> },
+    reminderLeadMinutes: Int = 30,
+    hideOdds: Boolean = false,
+    isPinnedLive: Boolean = false,
+    onTogglePinLive: (MatchItem) -> Unit = {},
+    userPick: UserMatchPick? = null,
+    onPickTeam: (MatchItem, String, String) -> Unit = { _, _, _ -> },
+    enableInternalPredictiveBack: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val strings = appStrings
@@ -142,14 +164,47 @@ fun MatchDetailScreen(
     val match = detail?.match
     var selectedTab by remember(match?.id) { mutableIntStateOf(0) }
     var selectedBoxScoreTeamIdx by remember(match?.id) { mutableIntStateOf(0) }
+    var showKeyPlaysOnly by remember(match?.id) { mutableStateOf(false) }
     var activeVideo by remember(match?.id) { mutableStateOf<HighlightVideo?>(null) }
+    val videoScope = rememberCoroutineScope()
+    val videoBackController = remember { PredictiveBackGestureController() }
+    var videoHeightPx by remember { mutableFloatStateOf(400f) }
+
+    PredictiveBackHandler(enabled = activeVideo != null) { progressFlow: Flow<BackEventCompat> ->
+        var initialTouchY: Float? = null
+        try {
+            progressFlow.collect { event ->
+                if (initialTouchY == null) initialTouchY = event.touchY
+                val yDelta = ((event.touchY - (initialTouchY ?: event.touchY)) /
+                    (videoHeightPx * 0.6f).coerceAtLeast(1f)).coerceIn(-1f, 1f)
+                videoBackController.update(
+                    progress = event.progress,
+                    edge = event.swipeEdge,
+                    yDeltaFraction = yDelta
+                )
+            }
+            activeVideo = null
+            videoScope.launch {
+                videoBackController.resetImmediate()
+            }
+        } catch (e: CancellationException) {
+            videoScope.launch {
+                videoBackController.animateBackToRest()
+            }
+            throw e
+        }
+    }
 
     val screenAwayGlow = match?.let { readableTeamAccent(it.awayTeam.colorHex, MaterialTheme.colorScheme.secondary) }
         ?: MaterialTheme.colorScheme.secondary
     val screenHomeGlow = match?.let { readableTeamAccent(it.homeTeam.colorHex, MaterialTheme.colorScheme.primary) }
         ?: MaterialTheme.colorScheme.primary
 
-    PredictiveBackContainer(onBack = onBack, modifier = modifier) {
+    PredictiveBackContainer(
+        onBack = onBack,
+        enabled = enableInternalPredictiveBack && activeVideo == null,
+        modifier = modifier
+    ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -216,6 +271,36 @@ fun MatchDetailScreen(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (match != null) {
+                    if (match.status == MatchStatus.UPCOMING) {
+                        FilledTonalIconButton(
+                            onClick = {
+                                CalendarIntentHelper.addMatchReminder(
+                                    context = context,
+                                    title = "${match.awayTeam.shortName} vs ${match.homeTeam.shortName}",
+                                    description = "${match.league.localizedDisplayName(strings.language)} · ${match.statusDetail}",
+                                    location = match.venue,
+                                    startTimeMillis = match.startTimeMillis,
+                                    reminderLeadMinutes = reminderLeadMinutes
+                                )
+                            },
+                            modifier = Modifier.testTag("detail_calendar_button")
+                        ) {
+                            Icon(Icons.Rounded.Event, contentDescription = "加入行事曆提醒", modifier = Modifier.size(20.dp))
+                        }
+                    }
+                    if (match.status != MatchStatus.FINAL) {
+                        FilledTonalIconToggleButton(
+                            checked = isPinnedLive,
+                            onCheckedChange = { onTogglePinLive(match) },
+                            modifier = Modifier.testTag("detail_pin_live_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PushPin,
+                                contentDescription = if (isPinnedLive) "取消釘選即時賽況" else "釘選即時賽況通知",
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
                     FilledTonalIconButton(
                         onClick = {
                             val sendIntent = Intent(Intent.ACTION_SEND).apply {
@@ -496,7 +581,19 @@ fun MatchDetailScreen(
                 0 -> {
                     if (activeVideo != null && !activeVideo!!.streamUrl.isNullOrBlank()) {
                         item(key = "active_player") {
-                            Box(modifier = Modifier.padding(bottom = 9.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(bottom = 9.dp)
+                                    .graphicsLayer {
+                                        if (size.height > 1f) videoHeightPx = size.height
+                                    }
+                                    .predictiveBackSurface(
+                                        controller = videoBackController,
+                                        active = true,
+                                        maxScaleReduction = 0.08f,
+                                        cornerRadius = 24.dp
+                                    )
+                            ) {
                                 LiveVideoPlayerCard(
                                     streamUrl = activeVideo!!.streamUrl!!,
                                     title = activeVideo!!.title,
@@ -563,6 +660,26 @@ fun MatchDetailScreen(
                             }
                         }
                     }
+                    if (detail.driveInfo != null) {
+                        item(key = "live_drive_tracker") {
+                            Box(modifier = Modifier.padding(bottom = 9.dp)) {
+                                LiveDriveTrackerCard(drive = detail.driveInfo)
+                            }
+                        }
+                    }
+                    if (detail.predictor != null) {
+                        item(key = "predictor_odds_card") {
+                            Box(modifier = Modifier.padding(bottom = 9.dp)) {
+                                PredictorAndOddsCard(
+                                    match = match,
+                                    predictor = detail.predictor,
+                                    awayColor = awayColor,
+                                    homeColor = homeColor,
+                                    hideOdds = hideOdds
+                                )
+                            }
+                        }
+                    }
                     if (!detail.seasonSeriesSummary.isNullOrBlank() || detail.awayRecentForm.isNotEmpty() || detail.homeRecentForm.isNotEmpty()) {
                         item(key = "recent_form_card") {
                             Box(modifier = Modifier.padding(bottom = 9.dp)) {
@@ -578,12 +695,58 @@ fun MatchDetailScreen(
                             }
                         }
                     }
+                    if (detail.headToHeadGames.isNotEmpty()) {
+                        item(key = "head_to_head_card") {
+                            Box(modifier = Modifier.padding(bottom = 9.dp)) {
+                                HeadToHeadCard(
+                                    games = detail.headToHeadGames,
+                                    summaryText = detail.seasonSeriesSummary,
+                                    awayAbbr = match.awayTeam.abbreviation,
+                                    homeAbbr = match.homeTeam.abbreviation,
+                                    awayColor = awayColor,
+                                    homeColor = homeColor
+                                )
+                            }
+                        }
+                    }
+                    if (detail.injuries.isNotEmpty()) {
+                        item(key = "injuries_card") {
+                            Box(modifier = Modifier.padding(bottom = 9.dp)) {
+                                InjuriesSectionCard(
+                                    injuries = detail.injuries,
+                                    awayAbbr = match.awayTeam.abbreviation,
+                                    homeAbbr = match.homeTeam.abbreviation,
+                                    awayColor = awayColor,
+                                    homeColor = homeColor
+                                )
+                            }
+                        }
+                    }
+                    if (detail.awayLineup.isNotEmpty() || detail.homeLineup.isNotEmpty()) {
+                        item(key = "lineups_card") {
+                            Box(modifier = Modifier.padding(bottom = 9.dp)) {
+                                LineupsSectionCard(
+                                    awayLineup = detail.awayLineup,
+                                    homeLineup = detail.homeLineup,
+                                    awayAbbr = match.awayTeam.abbreviation,
+                                    homeAbbr = match.homeTeam.abbreviation,
+                                    awayColor = awayColor,
+                                    homeColor = homeColor
+                                )
+                            }
+                        }
+                    }
                     item(key = "match_info_card") {
                         Box(modifier = Modifier.padding(bottom = 9.dp)) {
+                            val predictorHasOdds = detail.predictor?.let {
+                                !it.spreadText.isNullOrBlank() || !it.overUnderText.isNullOrBlank()
+                            } ?: false
                             MatchRealInfoCard(
                                 match = match,
                                 attendance = detail.attendance,
-                                officials = detail.officials
+                                officials = detail.officials,
+                                weatherSummary = detail.weatherSummary,
+                                hideDuplicateOdds = predictorHasOdds || hideOdds
                             )
                         }
                     }
@@ -628,6 +791,9 @@ fun MatchDetailScreen(
                                             PlayerAvatar(
                                                 playerName = leader.playerName,
                                                 headshotUrl = leader.headshotUrl,
+                                                headshotUrls = leader.headshotUrls,
+                                                teamColorHex = leader.teamColorHex,
+                                                jerseyNumber = leader.jerseyNumber,
                                                 size = 44.dp,
                                                 modifier = Modifier.padding(end = 10.dp)
                                             )
@@ -680,7 +846,7 @@ fun MatchDetailScreen(
                     }
                     if (detail.winProbHome.size >= 2) {
                         item(key = "momentum_chart") {
-                            MomentumSparkline(
+                            InteractiveWinProbCard(
                                 winProbHome = detail.winProbHome,
                                 awayAbbr = match.awayTeam.abbreviation,
                                 homeAbbr = match.homeTeam.abbreviation,
@@ -733,8 +899,53 @@ fun MatchDetailScreen(
                     } else if (detail.plays.isEmpty()) {
                         item { EmptyTabHint(strings.noPlaysYet) }
                     } else {
-                        items(detail.plays, key = { it.id }, contentType = { "play_row" }) { play ->
-                            PlayEventTimelineRow(play = play)
+                        val keyPlayCount = detail.plays.count { it.isScoringPlay }
+                        val filteredPlays = if (showKeyPlaysOnly) detail.plays.filter { it.isScoringPlay } else detail.plays
+                        item(key = "plays_filter_bar") {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.padding(bottom = 8.dp)
+                            ) {
+                                Surface(
+                                    onClick = { showKeyPlaysOnly = false },
+                                    shape = CircleShape,
+                                    color = if (!showKeyPlaysOnly) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("plays_filter_all")
+                                ) {
+                                    Text(
+                                        text = "全部 (${detail.plays.size})",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (!showKeyPlaysOnly) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                    )
+                                }
+                                Surface(
+                                    onClick = { showKeyPlaysOnly = true },
+                                    shape = CircleShape,
+                                    color = if (showKeyPlaysOnly) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("plays_filter_key")
+                                ) {
+                                    Text(
+                                        text = "關鍵事件 ($keyPlayCount)",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (showKeyPlaysOnly) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
+                        }
+                        if (filteredPlays.isEmpty()) {
+                            item { EmptyTabHint("目前尚無關鍵得分事件") }
+                        } else {
+                            items(filteredPlays, key = { it.id }, contentType = { "play_row" }) { play ->
+                                PlayEventTimelineRow(play = play)
+                            }
                         }
                     }
                 }
@@ -742,7 +953,7 @@ fun MatchDetailScreen(
                 2 -> {
                     if (state.isLoading && detail.stats.isEmpty() && detail.playerBoxScores.isEmpty()) {
                         item { Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { ContainedLoadingIndicator(indicatorColor = leadingAccent) } }
-                    } else if (detail.stats.isEmpty() && detail.playerBoxScores.isEmpty()) {
+                    } else if (detail.stats.isEmpty() && detail.playerBoxScores.isEmpty() && detail.shotCoordinates.isEmpty()) {
                         item { EmptyTabHint(strings.noStatsYet) }
                     } else {
                         if (detail.stats.isNotEmpty()) {
@@ -769,6 +980,19 @@ fun MatchDetailScreen(
                             }
                         }
 
+                        if (detail.shotCoordinates.isNotEmpty()) {
+                            item(key = "shot_chart_canvas") {
+                                ShotChartCanvasCard(
+                                    shots = detail.shotCoordinates,
+                                    awayAbbr = match.awayTeam.abbreviation,
+                                    homeAbbr = match.homeTeam.abbreviation,
+                                    awayColor = awayColor,
+                                    homeColor = homeColor,
+                                    modifier = Modifier.padding(top = if (detail.stats.isNotEmpty()) 12.dp else 0.dp)
+                                )
+                            }
+                        }
+
                         if (detail.playerBoxScores.isNotEmpty()) {
                             val safeBoxIdx = selectedBoxScoreTeamIdx.coerceIn(0, detail.playerBoxScores.lastIndex)
                             val activeGroup = detail.playerBoxScores[safeBoxIdx]
@@ -781,7 +1005,7 @@ fun MatchDetailScreen(
                                     awayColor = awayColor,
                                     homeColor = homeColor,
                                     onSelectTeam = { selectedBoxScoreTeamIdx = it },
-                                    modifier = Modifier.padding(top = if (detail.stats.isNotEmpty()) 12.dp else 0.dp)
+                                    modifier = Modifier.padding(top = if (detail.stats.isNotEmpty() || detail.shotCoordinates.isNotEmpty()) 12.dp else 0.dp)
                                 )
                             }
                         }
@@ -1066,7 +1290,9 @@ private fun PlayEventTimelineRow(play: PlayEvent) {
 private fun MatchRealInfoCard(
     match: MatchItem,
     attendance: String?,
-    officials: List<String> = emptyList()
+    officials: List<String> = emptyList(),
+    weatherSummary: String? = null,
+    hideDuplicateOdds: Boolean = false
 ) {
     val strings = appStrings
     val kickoffFormatted = remember(match.startTimeMillis) {
@@ -1079,8 +1305,9 @@ private fun MatchRealInfoCard(
         if (!match.headline.isNullOrBlank()) add(Triple(Icons.Rounded.LiveTv, strings.headlineLabel, match.headline))
         if (!match.seriesOrRound.isNullOrBlank()) add(Triple(Icons.Rounded.EmojiEvents, strings.seriesRoundLabel, match.seriesOrRound))
         if (kickoffFormatted != null) add(Triple(Icons.Rounded.Schedule, strings.kickoffTimeLabel, kickoffFormatted))
-        if (!match.oddsDisplay.isNullOrBlank()) add(Triple(Icons.AutoMirrored.Rounded.TrendingUp, strings.oddsLabel, match.oddsDisplay))
+        if (!hideDuplicateOdds && !match.oddsDisplay.isNullOrBlank()) add(Triple(Icons.AutoMirrored.Rounded.TrendingUp, strings.oddsLabel, match.oddsDisplay))
         if (match.venue.isNotBlank()) add(Triple(Icons.Rounded.LocationOn, strings.venueLabel, match.venue))
+        if (!weatherSummary.isNullOrBlank()) add(Triple(Icons.Rounded.Thermostat, "場地天氣", weatherSummary))
         if (!attendance.isNullOrBlank()) add(Triple(Icons.Rounded.Groups, strings.attendanceLabel, attendance))
         if (match.broadcasts.isNotEmpty()) add(Triple(Icons.Rounded.LiveTv, strings.broadcastLabel, match.broadcasts.joinToString(" · ")))
         if (officials.isNotEmpty()) add(Triple(Icons.Rounded.Gavel, strings.officialsLabel, officials.joinToString(" · ")))
@@ -1208,6 +1435,9 @@ private fun LeaderCard(
             PlayerAvatar(
                 playerName = leader.playerName,
                 headshotUrl = leader.headshotUrl,
+                headshotUrls = leader.headshotUrls,
+                teamColorHex = leader.teamColorHex,
+                jerseyNumber = leader.jerseyNumber,
                 size = 64.dp
             )
             Column(

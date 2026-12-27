@@ -157,7 +157,10 @@ data class GameLeader(
     val playerName: String,
     val teamAbbreviation: String,
     val displayValue: String,
-    val headshotUrl: String?
+    val headshotUrl: String?,
+    val headshotUrls: List<String> = emptyList(),
+    val teamColorHex: String? = null,
+    val jerseyNumber: String? = null
 )
 
 @Immutable
@@ -179,7 +182,9 @@ data class PlayerStatLine(
     val position: String,
     val headshotUrl: String?,
     val stats: List<String>,
-    val isStarter: Boolean
+    val isStarter: Boolean,
+    val headshotUrls: List<String> = emptyList(),
+    val jerseyNumber: String? = null
 )
 
 @Immutable
@@ -215,7 +220,79 @@ data class TeamScheduleGame(
     val isHome: Boolean,
     val status: MatchStatus,
     val scoreText: String,
-    val outcome: String // "W", "L", "D", or ""
+    val outcome: String, // "W", "L", "D", or ""
+    val startTimeMillis: Long = 0L,
+    val venue: String = ""
+)
+
+@Immutable
+data class InjuryEntry(
+    val playerName: String,
+    val position: String,
+    val status: String,
+    val detail: String,
+    val teamId: String,
+    val teamAbbr: String,
+    val teamColorHex: String?,
+    val headshotUrl: String?,
+    val headshotUrls: List<String> = emptyList()
+)
+
+@Immutable
+data class LineupPlayer(
+    val playerName: String,
+    val shortName: String,
+    val jerseyNumber: String?,
+    val position: String,
+    val isStarter: Boolean,
+    val teamId: String,
+    val teamAbbr: String,
+    val teamColorHex: String?,
+    val headshotUrl: String?,
+    val headshotUrls: List<String> = emptyList()
+)
+
+@Immutable
+data class HeadToHeadGame(
+    val eventId: String,
+    val dateLabel: String,
+    val awayAbbr: String,
+    val homeAbbr: String,
+    val awayScore: String,
+    val homeScore: String,
+    val winnerAbbr: String?
+)
+
+@Immutable
+data class MatchPredictorInfo(
+    val awayWinPct: Float,
+    val homeWinPct: Float,
+    val providerName: String?,
+    val spreadText: String?,
+    val overUnderText: String?,
+    val awayMoneyline: String?,
+    val homeMoneyline: String?
+)
+
+@Immutable
+data class ShotCoordinate(
+    val x: Float,
+    val y: Float,
+    val isMade: Boolean,
+    val isHomeTeam: Boolean,
+    val description: String
+)
+
+@Immutable
+data class DriveInfo(
+    val teamAbbr: String,
+    val teamColorHex: String?,
+    val description: String,
+    val playsCount: Int,
+    val yards: Int,
+    val timeElapsed: String,
+    val yardLinePct: Float,
+    val downDistanceText: String?
 )
 
 @Immutable
@@ -229,7 +306,9 @@ data class TeamScheduleInfo(
     val record: String,
     val standingSummary: String,
     val recentGames: List<TeamScheduleGame>,
-    val upcomingGames: List<TeamScheduleGame>
+    val upcomingGames: List<TeamScheduleGame>,
+    val rosterPlayers: List<LineupPlayer> = emptyList(),
+    val injuries: List<InjuryEntry> = emptyList()
 )
 
 @Immutable
@@ -245,7 +324,72 @@ data class MatchDetail(
     val playerBoxScores: List<PlayerBoxScoreGroup> = emptyList(),
     val awayRecentForm: List<RecentFormGame> = emptyList(),
     val homeRecentForm: List<RecentFormGame> = emptyList(),
-    val seasonSeriesSummary: String? = null
+    val seasonSeriesSummary: String? = null,
+    val headToHeadGames: List<HeadToHeadGame> = emptyList(),
+    val injuries: List<InjuryEntry> = emptyList(),
+    val awayLineup: List<LineupPlayer> = emptyList(),
+    val homeLineup: List<LineupPlayer> = emptyList(),
+    val predictor: MatchPredictorInfo? = null,
+    val shotCoordinates: List<ShotCoordinate> = emptyList(),
+    val weatherSummary: String? = null,
+    val driveInfo: DriveInfo? = null
+)
+
+@Immutable
+data class LeagueLeaderEntry(
+    val rank: Int,
+    val playerName: String,
+    val position: String,
+    val teamAbbr: String,
+    val teamLogoUrl: String?,
+    val teamColorHex: String?,
+    val displayValue: String,
+    val headshotUrl: String?,
+    val headshotUrls: List<String> = emptyList(),
+    val jerseyNumber: String? = null
+)
+
+@Immutable
+data class LeagueLeaderGroup(
+    val categoryName: String,
+    val entries: List<LeagueLeaderEntry>
+)
+
+@Immutable
+data class TeamRankingEntry(
+    val rank: Int,
+    val previousRank: Int,
+    val teamId: String,
+    val teamName: String,
+    val teamAbbr: String,
+    val logoUrl: String?,
+    val record: String,
+    val points: String
+)
+
+@Immutable
+data class SavedNewsArticle(
+    val articleId: String,
+    val leagueId: String,
+    val headline: String,
+    val description: String,
+    val imageUrl: String?,
+    val articleUrl: String?,
+    val videoUrl: String?,
+    val publishedDisplay: String,
+    val isVideo: Boolean,
+    val savedAt: Long
+)
+
+@Immutable
+data class UserMatchPick(
+    val matchId: String,
+    val leagueId: String,
+    val matchTitle: String,
+    val pickedTeamId: String,
+    val pickedTeamAbbr: String,
+    val result: String, // "PENDING", "WIN", "LOSS", "DRAW"
+    val createdAt: Long
 )
 
 @Immutable
@@ -322,7 +466,12 @@ data class AlertSettings(
     val languageCode: String = "",
     val themeMode: String = "SYSTEM",
     val hideSpoilers: Boolean = false,
-    val hapticsEnabled: Boolean = true
+    val hapticsEnabled: Boolean = true,
+    val quietHoursEnabled: Boolean = false,
+    val quietStartHour: Int = 23,
+    val quietEndHour: Int = 7,
+    val reminderLeadMinutes: Int = 30,
+    val hideOdds: Boolean = false
 )
 
 @Immutable

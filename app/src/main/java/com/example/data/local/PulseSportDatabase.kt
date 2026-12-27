@@ -117,7 +117,37 @@ data class AlertSettingsEntity(
     val languageCode: String = "",
     val themeMode: String = "SYSTEM",
     val hideSpoilers: Boolean = false,
-    val hapticsEnabled: Boolean = true
+    val hapticsEnabled: Boolean = true,
+    val quietHoursEnabled: Boolean = false,
+    val quietStartHour: Int = 23,
+    val quietEndHour: Int = 7,
+    val reminderLeadMinutes: Int = 30,
+    val hideOdds: Boolean = false
+)
+
+@Entity(tableName = "saved_news")
+data class SavedNewsEntity(
+    @PrimaryKey val articleId: String,
+    val leagueId: String,
+    val headline: String,
+    val description: String,
+    val imageUrl: String?,
+    val articleUrl: String?,
+    val videoUrl: String?,
+    val publishedDisplay: String,
+    val isVideo: Boolean,
+    val savedAt: Long
+)
+
+@Entity(tableName = "user_picks")
+data class UserPickEntity(
+    @PrimaryKey val matchId: String,
+    val leagueId: String,
+    val matchTitle: String,
+    val pickedTeamId: String,
+    val pickedTeamAbbr: String,
+    val result: String,
+    val createdAt: Long
 )
 
 @Dao
@@ -215,6 +245,33 @@ interface AlertSettingsDao {
     suspend fun upsert(settings: AlertSettingsEntity)
 }
 
+@Dao
+interface SavedNewsDao {
+    @Query("SELECT * FROM saved_news ORDER BY savedAt DESC")
+    fun observeAll(): Flow<List<SavedNewsEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(item: SavedNewsEntity)
+
+    @Query("DELETE FROM saved_news WHERE articleId = :articleId")
+    suspend fun deleteById(articleId: String)
+}
+
+@Dao
+interface UserPickDao {
+    @Query("SELECT * FROM user_picks ORDER BY createdAt DESC")
+    fun observeAll(): Flow<List<UserPickEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(item: UserPickEntity)
+
+    @Query("DELETE FROM user_picks WHERE matchId = :matchId")
+    suspend fun deleteByMatchId(matchId: String)
+
+    @Query("DELETE FROM user_picks")
+    suspend fun clearAll()
+}
+
 @Database(
     entities = [
         CachedMatchEntity::class,
@@ -222,9 +279,11 @@ interface AlertSettingsDao {
         NotificationLogEntity::class,
         AlertSettingsEntity::class,
         PinnedLeagueEntity::class,
-        FavoriteTeamEntity::class
+        FavoriteTeamEntity::class,
+        SavedNewsEntity::class,
+        UserPickEntity::class
     ],
-    version = 6,
+    version = 8,
     exportSchema = false
 )
 abstract class PulseSportDatabase : RoomDatabase() {
@@ -234,6 +293,8 @@ abstract class PulseSportDatabase : RoomDatabase() {
     abstract fun alertSettingsDao(): AlertSettingsDao
     abstract fun pinnedLeagueDao(): PinnedLeagueDao
     abstract fun favoriteTeamDao(): FavoriteTeamDao
+    abstract fun savedNewsDao(): SavedNewsDao
+    abstract fun userPickDao(): UserPickDao
 
     companion object {
         @Volatile
@@ -281,13 +342,34 @@ abstract class PulseSportDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE alert_settings ADD COLUMN quietHoursEnabled INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE alert_settings ADD COLUMN quietStartHour INTEGER NOT NULL DEFAULT 23")
+                db.execSQL("ALTER TABLE alert_settings ADD COLUMN quietEndHour INTEGER NOT NULL DEFAULT 7")
+                db.execSQL("ALTER TABLE alert_settings ADD COLUMN reminderLeadMinutes INTEGER NOT NULL DEFAULT 30")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `saved_news` (`articleId` TEXT NOT NULL, `leagueId` TEXT NOT NULL, `headline` TEXT NOT NULL, `description` TEXT NOT NULL, `imageUrl` TEXT, `articleUrl` TEXT, `videoUrl` TEXT, `publishedDisplay` TEXT NOT NULL, `isVideo` INTEGER NOT NULL, `savedAt` INTEGER NOT NULL, PRIMARY KEY(`articleId`))"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `user_picks` (`matchId` TEXT NOT NULL, `leagueId` TEXT NOT NULL, `matchTitle` TEXT NOT NULL, `pickedTeamId` TEXT NOT NULL, `pickedTeamAbbr` TEXT NOT NULL, `result` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`matchId`))"
+                )
+            }
+        }
+
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE alert_settings ADD COLUMN hideOdds INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): PulseSportDatabase =
             INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     PulseSportDatabase::class.java,
                     "pulsesport.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                     .fallbackToDestructiveMigrationOnDowngrade(true)
                     .build()
                     .also { INSTANCE = it }

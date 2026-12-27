@@ -35,12 +35,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AutoMode
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -50,6 +50,7 @@ import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.MoneyOff
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Palette
@@ -124,6 +125,7 @@ import com.example.data.model.FavoriteTeam
 import com.example.data.model.FollowedMatch
 import com.example.data.model.NotificationRecord
 import com.example.data.model.SportLeague
+import com.example.data.model.UserMatchPick
 import com.example.ui.components.BottomProgressiveScrim
 import com.example.ui.components.PredictiveBackContainer
 import com.example.ui.components.ProgressiveGlassHeader
@@ -166,6 +168,11 @@ fun AlertsScreen(
     onUnpinLeague: (SportLeague) -> Unit = {},
     onRemoveFavoriteTeam: (String) -> Unit = {},
     onResetSettings: () -> Unit = {},
+    userPicks: List<UserMatchPick> = emptyList(),
+    onClearPicks: () -> Unit = {},
+    onOpenFavoriteTeam: (FavoriteTeam) -> Unit = {},
+    onExportTracking: () -> String = { "" },
+    enableInternalPredictiveBack: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val strings = appStrings
@@ -193,16 +200,16 @@ fun AlertsScreen(
     var showLanguageSheet by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
     var isClearingCache by remember { mutableStateOf(false) }
-    var storageStats by remember { mutableStateOf(LocalStorageStats(0L, 0L)) }
+    var cacheSizeBytes by remember { mutableStateOf(0L) }
     val coroutineScope = rememberCoroutineScope()
 
-    val diagnostics = remember(context, permissionGranted, settings.notificationsEnabled, settings.vibrationEnabled) {
-        collectDeviceDiagnostics(context)
+    val systemNotifAllowed = remember(context, permissionGranted, settings.notificationsEnabled) {
+        isSystemNotificationsEnabled(context)
     }
 
     LaunchedEffect(context, followedMatches.size, favoriteTeams.size, pinnedLeagueIds.size, logs.size) {
-        storageStats = withContext(Dispatchers.IO) {
-            collectLocalStorageStats(context)
+        cacheSizeBytes = withContext(Dispatchers.IO) {
+            collectCacheSizeBytes(context)
         }
     }
 
@@ -217,7 +224,11 @@ fun AlertsScreen(
         selectedLanguage.nativeLabel
     }
 
-    PredictiveBackContainer(onBack = onBack, modifier = modifier) {
+    PredictiveBackContainer(
+        onBack = onBack,
+        enabled = enableInternalPredictiveBack && !showLanguageSheet && !showResetDialog,
+        modifier = modifier
+    ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -406,35 +417,6 @@ fun AlertsScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                             }
-
-                            FilledTonalButton(
-                                onClick = onSendTestPush,
-                                shapes = ButtonDefaults.shapes(),
-                                colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = if (activeOk) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceContainerHighest
-                                    },
-                                    contentColor = if (activeOk) {
-                                        MaterialTheme.colorScheme.onPrimary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    }
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("send_test_push_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.Send,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(strings.sendTestPush, fontWeight = FontWeight.Bold)
-                            }
                         }
                     }
                 }
@@ -458,7 +440,7 @@ fun AlertsScreen(
                     }
                     val interactions = remember { List(themeModes.size) { MutableInteractionSource() } }
                     Surface(
-                        shape = segmentedListItemShape(0, 5),
+                        shape = segmentedListItemShape(0, 6),
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -571,7 +553,7 @@ fun AlertsScreen(
                         title = strings.dynamicColor,
                         subtitle = "依據系統桌布自動套用 Material You 配色",
                         checked = settings.dynamicColor,
-                        shape = segmentedListItemShape(1, 5),
+                        shape = segmentedListItemShape(1, 6),
                         onCheckedChange = { checked ->
                             onUpdateSettings { it.copy(dynamicColor = checked) }
                         }
@@ -584,9 +566,22 @@ fun AlertsScreen(
                         title = "防雷隱藏賽果",
                         subtitle = "首頁隱藏進行中與已結束比賽的比分與單節分數",
                         checked = settings.hideSpoilers,
-                        shape = segmentedListItemShape(2, 5),
+                        shape = segmentedListItemShape(2, 6),
                         onCheckedChange = { checked ->
                             onUpdateSettings { it.copy(hideSpoilers = checked) }
+                        }
+                    )
+                }
+
+                item(key = "pref_hide_odds") {
+                    SettingsSwitchCard(
+                        icon = Icons.Rounded.MoneyOff,
+                        title = "隱藏賭盤與賠率",
+                        subtitle = "隱藏賽事卡片與戰報中的讓分、大小分與獨贏賠率",
+                        checked = settings.hideOdds,
+                        shape = segmentedListItemShape(3, 6),
+                        onCheckedChange = { checked ->
+                            onUpdateSettings { it.copy(hideOdds = checked) }
                         }
                     )
                 }
@@ -597,7 +592,7 @@ fun AlertsScreen(
                         title = "觸覺震動回饋",
                         subtitle = "切換分頁、篩選與點擊按鈕時提供細緻震動",
                         checked = settings.hapticsEnabled,
-                        shape = segmentedListItemShape(3, 5),
+                        shape = segmentedListItemShape(4, 6),
                         onCheckedChange = { checked ->
                             onUpdateSettings { it.copy(hapticsEnabled = checked) }
                         }
@@ -609,7 +604,7 @@ fun AlertsScreen(
                         icon = Icons.Rounded.Language,
                         title = strings.languageSectionTitle,
                         subtitle = currentLangLabel,
-                        shape = segmentedListItemShape(4, 5),
+                        shape = segmentedListItemShape(5, 6),
                         onClick = { showLanguageSheet = true }
                     )
                 }
@@ -629,7 +624,7 @@ fun AlertsScreen(
                         title = strings.realtimeNotifications,
                         subtitle = strings.followedOnlyAlertsHint,
                         checked = settings.notificationsEnabled,
-                        shape = segmentedListItemShape(0, 4),
+                        shape = segmentedListItemShape(0, 6),
                         onCheckedChange = { checked ->
                             onUpdateSettings { it.copy(notificationsEnabled = checked) }
                         }
@@ -653,7 +648,7 @@ fun AlertsScreen(
                     )
                     val alertInteractions = remember { List(alertOptions.size) { MutableInteractionSource() } }
                     Surface(
-                        shape = segmentedListItemShape(1, 4),
+                        shape = segmentedListItemShape(1, 6),
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -740,18 +735,40 @@ fun AlertsScreen(
                         subtitle = "收到得分或終場推播通知時伴隨震動",
                         checked = settings.vibrationEnabled,
                         enabled = settings.notificationsEnabled,
-                        shape = segmentedListItemShape(2, 4),
+                        shape = segmentedListItemShape(2, 6),
                         onCheckedChange = { checked ->
                             onUpdateSettings { it.copy(vibrationEnabled = checked) }
                         }
                     )
                 }
 
+                item(key = "notif_quiet_hours") {
+                    QuietHoursSettingsCard(
+                        settings = settings,
+                        enabled = settings.notificationsEnabled,
+                        shape = segmentedListItemShape(3, 6),
+                        onUpdate = onUpdateSettings
+                    )
+                }
+
+                item(key = "notif_reminder_lead") {
+                    ReminderLeadTimeCard(
+                        reminderLeadMinutes = settings.reminderLeadMinutes,
+                        shape = segmentedListItemShape(4, 6),
+                        onSelectMinutes = { mins ->
+                            onUpdateSettings { it.copy(reminderLeadMinutes = mins) }
+                        }
+                    )
+                }
+
                 item(key = "notif_channel_status") {
-                    NotificationChannelStatusCard(
-                        diagnostics = diagnostics,
-                        shape = segmentedListItemShape(3, 4),
-                        onOpenSystemSettings = { openAppNotificationSettings(context) }
+                    SettingsActionCard(
+                        icon = Icons.Rounded.NotificationsActive,
+                        title = "系統通知設定",
+                        subtitle = if (systemNotifAllowed) "前往管理系統橫幅、音效與通知權限" else "系統已封鎖通知，點擊前往開啟",
+                        iconTint = if (systemNotifAllowed) null else MaterialTheme.colorScheme.error,
+                        shape = segmentedListItemShape(5, 6),
+                        onClick = { openAppNotificationSettings(context) }
                     )
                 }
 
@@ -773,7 +790,7 @@ fun AlertsScreen(
                     )
                     val pollInteractions = remember { List(pollOptions.size) { MutableInteractionSource() } }
                     Surface(
-                        shape = segmentedListItemShape(0, 4),
+                        shape = segmentedListItemShape(0, 3),
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -862,16 +879,12 @@ fun AlertsScreen(
                 }
 
                 item(key = "storage_cache_card") {
-                    StorageAndCacheCard(
-                        storage = storageStats,
-                        isClearing = isClearingCache,
-                        followedCount = followedMatches.size,
-                        favoriteTeamCount = favoriteTeams.size,
-                        pinnedLeagueCount = pinnedLeagueIds.size,
-                        logCount = logs.size,
-                        unreadCount = unreadCount,
-                        shape = segmentedListItemShape(1, 4),
-                        onClearCache = {
+                    SettingsActionCard(
+                        icon = Icons.Rounded.CleaningServices,
+                        title = if (isClearingCache) "正在清理快取…" else "清除圖片與暫存快取",
+                        subtitle = "目前暫存占用 ${formatByteSize(cacheSizeBytes)}",
+                        shape = segmentedListItemShape(1, 3),
+                        onClick = {
                             if (!isClearingCache) {
                                 isClearingCache = true
                                 coroutineScope.launch {
@@ -882,20 +895,13 @@ fun AlertsScreen(
                                             context.cacheDir?.listFiles()?.forEach { it.deleteRecursively() }
                                         }
                                     }
-                                    storageStats = withContext(Dispatchers.IO) {
-                                        collectLocalStorageStats(context)
+                                    cacheSizeBytes = withContext(Dispatchers.IO) {
+                                        collectCacheSizeBytes(context)
                                     }
                                     isClearingCache = false
                                 }
                             }
                         }
-                    )
-                }
-
-                item(key = "league_coverage_card") {
-                    LeagueCoverageCard(
-                        language = strings.language,
-                        shape = segmentedListItemShape(2, 4)
                     )
                 }
 
@@ -905,7 +911,7 @@ fun AlertsScreen(
                         title = "還原預設設定",
                         subtitle = "重設主題、防雷、通知與同步頻率偏好",
                         iconTint = MaterialTheme.colorScheme.error,
-                        shape = segmentedListItemShape(3, 4),
+                        shape = segmentedListItemShape(2, 3),
                         onClick = { showResetDialog = true }
                     )
                 }
@@ -998,15 +1004,15 @@ fun AlertsScreen(
                                         favoriteTeams.forEach { team ->
                                             val accent = readableTeamAccent(team.colorHex, MaterialTheme.colorScheme.secondary)
                                             Surface(
-                                                onClick = { onRemoveFavoriteTeam(team.teamKey) },
+                                                onClick = { onOpenFavoriteTeam(team) },
                                                 shape = CircleShape,
                                                 color = accent.copy(alpha = 0.2f),
                                                 modifier = Modifier.minimumInteractiveComponentSize()
                                             ) {
                                                 Row(
                                                     verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                    modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
                                                 ) {
                                                     Icon(
                                                         imageVector = Icons.Rounded.Favorite,
@@ -1021,12 +1027,21 @@ fun AlertsScreen(
                                                         fontWeight = FontWeight.SemiBold,
                                                         maxLines = 1
                                                     )
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.Close,
-                                                        contentDescription = strings.close,
-                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        modifier = Modifier.size(13.dp)
-                                                    )
+                                                    Surface(
+                                                        onClick = { onRemoveFavoriteTeam(team.teamKey) },
+                                                        shape = CircleShape,
+                                                        color = Color.Transparent,
+                                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                                    ) {
+                                                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(6.dp)) {
+                                                            Icon(
+                                                                imageVector = Icons.Rounded.Close,
+                                                                contentDescription = strings.close,
+                                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                modifier = Modifier.size(13.dp)
+                                                            )
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
@@ -1339,15 +1354,7 @@ fun AlertsScreen(
                 }
 
                 item(key = "about_and_diagnostics") {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        DeviceAndAboutSection(
-                            appName = strings.appName,
-                            diagnostics = diagnostics
-                        )
-                    }
+                    CompactAboutPrivacyCard(appName = strings.appName)
                 }
             }
 

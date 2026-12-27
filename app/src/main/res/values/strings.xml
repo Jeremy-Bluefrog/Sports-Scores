@@ -27,4 +27,8 @@
     <string name="cd_empty_alerts">尚無推播通知插圖</string>
     <string name="cd_news_thumbnail">新聞縮圖</string>
     <string name="cd_team_logo">球隊標誌</string>
+
+    <string name="widget_scores_desc">在主畫面即時查看愛隊與焦點賽事比分</string>
+    <string name="widget_live_tag">即時</string>
+    <string name="widget_empty_text">開啟 Sports Scores 同步今日賽事比分</string>
 </resources>

@@ -1,9 +1,13 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -34,10 +38,19 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.SolidColor
+import com.example.util.CalendarIntentHelper
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroup
@@ -124,22 +137,49 @@ fun StandingsNewsScreen(
     onCloseTeamSchedule: () -> Unit = {},
     onToggleFavoriteTeam: (teamId: String, leagueId: String, name: String, abbr: String, logoUrl: String?, colorHex: String?) -> Unit = { _, _, _, _, _, _ -> },
     onOpenMatch: (String) -> Unit = {},
+    onLoadLeaders: (SportLeague) -> Unit = {},
+    onLoadRankings: (SportLeague) -> Unit = {},
+    reminderLeadMinutes: Int = 30,
+    renderTeamSheet: Boolean = true,
     hazeState: HazeState = rememberHazeState(),
     modifier: Modifier = Modifier
 ) {
     val strings = appStrings
     var selectedGroupIndex by remember(state.standings) { mutableIntStateOf(0) }
+    var selectedSubTab by remember { mutableIntStateOf(0) }
+    var searchQuery by remember { mutableStateOf("") }
+    var favoritesOnly by remember { mutableStateOf(false) }
+    var sortMode by remember { mutableIntStateOf(0) }
+    val showRankingsTab = remember(state.selectedStandingsLeague, state.rankings) {
+        state.selectedStandingsLeague in setOf(SportLeague.NCAAF, SportLeague.NCAAB, SportLeague.NCAAW) ||
+            state.rankings.isNotEmpty()
+    }
+    LaunchedEffect(selectedSubTab, state.selectedStandingsLeague) {
+        when (selectedSubTab) {
+            1 -> onLoadLeaders(state.selectedStandingsLeague)
+            2 -> if (showRankingsTab) onLoadRankings(state.selectedStandingsLeague) else selectedSubTab = 0
+        }
+    }
     val ambientPrimary = MaterialTheme.colorScheme.primary
     val ambientSecondary = MaterialTheme.colorScheme.secondary
     val listState = rememberLazyListState()
+    val leadersListState = rememberLazyListState()
+    val rankingsListState = rememberLazyListState()
     val density = LocalDensity.current
     var headerHeightPx by remember { mutableIntStateOf(0) }
     val headerHeightDp = remember(headerHeightPx, density) {
-        if (headerHeightPx > 0) with(density) { headerHeightPx.toDp() } else 136.dp
+        if (headerHeightPx > 0) with(density) { headerHeightPx.toDp() } else 172.dp
     }
     val isScrolled by remember {
-        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 12 }
+        derivedStateOf {
+            when (selectedSubTab) {
+                1 -> leadersListState.firstVisibleItemIndex > 0 || leadersListState.firstVisibleItemScrollOffset > 12
+                2 -> rankingsListState.firstVisibleItemIndex > 0 || rankingsListState.firstVisibleItemScrollOffset > 12
+                else -> listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 12
+            }
+        }
     }
+    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     Box(
         modifier = modifier
@@ -162,46 +202,77 @@ fun StandingsNewsScreen(
                 )
             }
     ) {
-        val isRefreshingContent = state.isLoadingStandings && state.standings.isNotEmpty()
+        val isRefreshingContent = when (selectedSubTab) {
+            1 -> state.isLoadingLeaders && state.leaders.isNotEmpty()
+            2 -> state.isLoadingRankings && state.rankings.isNotEmpty()
+            else -> state.isLoadingStandings && state.standings.isNotEmpty()
+        }
         val pullRefreshState = rememberPullToRefreshState()
 
         PullToRefreshBox(
             isRefreshing = isRefreshingContent,
-            onRefresh = onRefresh,
+            onRefresh = {
+                when (selectedSubTab) {
+                    1 -> onLoadLeaders(state.selectedStandingsLeague)
+                    2 -> onLoadRankings(state.selectedStandingsLeague)
+                    else -> onRefresh()
+                }
+            },
             state = pullRefreshState,
             indicator = {
                 PullToRefreshDefaults.LoadingIndicator(
                     state = pullRefreshState,
                     isRefreshing = isRefreshingContent,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = headerHeightDp + 4.dp)
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = headerHeightDp + 4.dp)
                 )
             },
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 760.dp)
-                .align(Alignment.TopCenter)
+            modifier = Modifier.fillMaxSize().widthIn(max = 760.dp).align(Alignment.TopCenter)
         ) {
-            if (state.isLoadingStandings && state.standings.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(top = headerHeightDp),
-                    contentAlignment = Alignment.Center
-                ) {
+            val motionScheme = MaterialTheme.motionScheme
+            AnimatedContent(
+                targetState = selectedSubTab,
+                transitionSpec = {
+                    val direction = if (targetState > initialState) 1 else -1
+                    (fadeIn(motionScheme.fastEffectsSpec()) +
+                        slideInHorizontally(motionScheme.defaultSpatialSpec()) { width -> direction * (width / 14) })
+                        .togetherWith(
+                            fadeOut(motionScheme.fastEffectsSpec()) +
+                                slideOutHorizontally(motionScheme.fastSpatialSpec()) { width -> -direction * (width / 14) }
+                        )
+                },
+                label = "standings_subtab_switch"
+            ) { activeSubTab ->
+            if (activeSubTab == 1) {
+                LeagueLeadersView(
+                    groups = state.leaders,
+                    isLoading = state.isLoadingLeaders,
+                    headerHeightDp = headerHeightDp,
+                    navBarBottom = navBarBottom,
+                    listState = leadersListState,
+                    hazeState = hazeState,
+                    onRetry = { onLoadLeaders(state.selectedStandingsLeague) }
+                )
+            } else if (activeSubTab == 2 && showRankingsTab) {
+                RankingsView(
+                    rankings = state.rankings,
+                    isLoading = state.isLoadingRankings,
+                    leagueId = state.selectedStandingsLeague.id,
+                    favoriteTeamKeys = favoriteTeamKeys,
+                    headerHeightDp = headerHeightDp,
+                    navBarBottom = navBarBottom,
+                    listState = rankingsListState,
+                    hazeState = hazeState,
+                    onRetry = { onLoadRankings(state.selectedStandingsLeague) }
+                )
+            } else if (state.isLoadingStandings && state.standings.isEmpty()) {
+                Box(Modifier.fillMaxSize().padding(top = headerHeightDp), contentAlignment = Alignment.Center) {
                     ContainedLoadingIndicator(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                         indicatorColor = MaterialTheme.colorScheme.primary
                     )
                 }
             } else if (state.standings.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(top = headerHeightDp),
-                    contentAlignment = Alignment.Center
-                ) {
+                Box(Modifier.fillMaxSize().padding(top = headerHeightDp), contentAlignment = Alignment.Center) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -213,27 +284,11 @@ fun StandingsNewsScreen(
                             modifier = Modifier.size(60.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = leagueIcon(state.selectedStandingsLeague),
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.size(28.dp)
-                                )
+                                Icon(leagueIcon(state.selectedStandingsLeague), null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(28.dp))
                             }
                         }
-                        Text(
-                            text = state.errorMessage ?: strings.noStandingsYet,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center
-                        )
-                        Button(
-                            onClick = onRefresh,
-                            shapes = ButtonDefaults.shapes(),
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("standings_retry_button")
-                        ) {
+                        Text(state.errorMessage ?: strings.noStandingsYet, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                        Button(onClick = onRefresh, shapes = ButtonDefaults.shapes(), modifier = Modifier.height(48.dp).testTag("standings_retry_button")) {
                             Text(strings.retry)
                         }
                     }
@@ -241,12 +296,21 @@ fun StandingsNewsScreen(
             } else {
                 val safeIdx = selectedGroupIndex.coerceIn(0, state.standings.lastIndex)
                 val activeGroup = state.standings[safeIdx]
-                val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                val filteredRows = remember(activeGroup.rows, searchQuery, favoritesOnly, sortMode, favoriteTeamKeys, state.selectedStandingsLeague) {
+                    val q = searchQuery.trim().lowercase()
+                    val base = activeGroup.rows.filter { row ->
+                        (q.isEmpty() || row.teamName.lowercase().contains(q) || row.abbreviation.lowercase().contains(q)) &&
+                            (!favoritesOnly || "${state.selectedStandingsLeague.id}_${row.teamId}" in favoriteTeamKeys)
+                    }
+                    when (sortMode) {
+                        1 -> base.sortedByDescending { it.wins.toIntOrNull() ?: 0 }
+                        2 -> base.sortedByDescending { it.pointsOrPct.toFloatOrNull() ?: 0f }
+                        else -> base.sortedBy { it.rank }
+                    }
+                }
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .hazeSource(hazeState),
+                    modifier = Modifier.fillMaxSize().hazeSource(hazeState),
                     contentPadding = PaddingValues(top = headerHeightDp + 6.dp, bottom = navBarBottom + 98.dp, start = 16.dp, end = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
@@ -326,7 +390,48 @@ fun StandingsNewsScreen(
                         }
                     }
 
-                    if (activeGroup.rows.size >= 3) {
+                    item(key = "standings_search_and_filter") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            BorderlessSearchField(
+                                query = searchQuery,
+                                placeholder = "搜尋球隊...",
+                                onQueryChange = { searchQuery = it },
+                                testTag = "standings_search_input",
+                                modifier = Modifier.weight(1f)
+                            )
+                            Surface(
+                                onClick = { favoritesOnly = !favoritesOnly },
+                                shape = CircleShape,
+                                color = if (favoritesOnly) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer,
+                                modifier = Modifier.height(48.dp).testTag("standings_favorites_only_chip")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    modifier = Modifier.padding(horizontal = 13.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (favoritesOnly) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                        contentDescription = null,
+                                        tint = if (favoritesOnly) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = "僅愛隊",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (favoritesOnly) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (activeGroup.rows.size >= 3 && searchQuery.isBlank() && !favoritesOnly && sortMode == 0) {
                         item(key = "podium_top3") {
                             Box(modifier = Modifier.padding(bottom = 6.dp)) {
                                 TopThreePodiumCard(
@@ -344,68 +449,61 @@ fun StandingsNewsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(width = 10.dp, height = 4.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primary)
-                                )
-                                Text(
-                                    text = "前 4 領先區",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Box(Modifier.size(width = 10.dp, height = 4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
+                                Text("前 4 領先區", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(width = 10.dp, height = 4.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.7f))
-                                )
-                                Text(
-                                    text = "第 5–6 追擊區",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Box(Modifier.size(width = 10.dp, height = 4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.7f)))
+                                Text("第 5–6 追擊區", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            if (!activeGroup.isSoccerTable) {
-                                Text(
-                                    text = "W 連勝 · L 連敗",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
-                                )
-                            }
+                            Text("點欄位排序", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f))
                         }
                     }
 
                     item(key = "table_header") {
-                        StandingTableHeader(isSoccer = activeGroup.isSoccerTable)
-                    }
-
-                    itemsIndexed(
-                        activeGroup.rows,
-                        key = { _, row -> "${activeGroup.name}_${row.teamId}" },
-                        contentType = { _, _ -> "standing_row" }
-                    ) { idx, row ->
-                        StandingRowItem(
-                            row = row,
+                        StandingTableHeader(
                             isSoccer = activeGroup.isSoccerTable,
-                            index = idx,
-                            count = activeGroup.rows.size,
-                            isFavorite = "${state.selectedStandingsLeague.id}_${row.teamId}" in favoriteTeamKeys,
-                            onClick = { onTeamClick(state.selectedStandingsLeague, row) },
-                            modifier = Modifier.animateItem()
+                            sortMode = sortMode,
+                            onChangeSort = { mode -> sortMode = if (sortMode == mode) 0 else mode }
                         )
                     }
+
+                    if (filteredRows.isEmpty()) {
+                        item(key = "empty_filtered_standings") {
+                            Surface(
+                                shape = RoundedCornerShape(24.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                            ) {
+                                Text(
+                                    text = if (favoritesOnly) "此聯盟尚無已追蹤的喜愛球隊" else "找不到符合「$searchQuery」的球隊",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(vertical = 28.dp, horizontal = 20.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        itemsIndexed(
+                            filteredRows,
+                            key = { _, row -> "${activeGroup.name}_${row.teamId}" },
+                            contentType = { _, _ -> "standing_row" }
+                        ) { idx, row ->
+                            StandingRowItem(
+                                row = row,
+                                isSoccer = activeGroup.isSoccerTable,
+                                index = idx,
+                                count = filteredRows.size,
+                                isFavorite = "${state.selectedStandingsLeague.id}_${row.teamId}" in favoriteTeamKeys,
+                                onClick = { onTeamClick(state.selectedStandingsLeague, row) },
+                                modifier = Modifier.animateItem()
+                            )
+                        }
+                    }
                 }
+            }
             }
         }
 
@@ -469,6 +567,38 @@ fun StandingsNewsScreen(
                 )
             }
 
+            val subTabs = remember(showRankingsTab) {
+                if (showRankingsTab) listOf("戰績榜", "數據王", "排名榜") else listOf("戰績榜", "數據王")
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 760.dp)
+                    .align(Alignment.CenterHorizontally)
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 8.dp)
+            ) {
+                subTabs.forEachIndexed { idx, label ->
+                    val active = selectedSubTab == idx
+                    Surface(
+                        onClick = { selectedSubTab = idx },
+                        shape = CircleShape,
+                        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.minimumInteractiveComponentSize().testTag("standings_subtab_$idx")
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
             LeagueFilterRow(
                 selectedLeague = state.selectedStandingsLeague,
                 liveCounts = emptyMap(),
@@ -486,317 +616,15 @@ fun StandingsNewsScreen(
         }
     }
 
-    val selectedRow = teamScheduleState.row
-    if (selectedRow != null) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        val info = teamScheduleState.info
-        val league = teamScheduleState.league
-        val teamKey = "${league.id}_${selectedRow.teamId}"
-        val isFav = teamKey in favoriteTeamKeys
-        val teamAccent = readableTeamAccent(info?.colorHex, MaterialTheme.colorScheme.primary)
-
-        ModalBottomSheet(
-            onDismissRequest = onCloseTeamSchedule,
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 32.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                // Team color hero header inside bottom sheet
-                Surface(
-                    shape = RoundedCornerShape(26.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(teamAccent.copy(alpha = 0.28f), Color.Transparent)
-                                )
-                            )
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.94f),
-                            modifier = Modifier.size(54.dp)
-                        ) {
-                            val logoUrl = info?.logoUrl ?: selectedRow.logoUrl
-                            Box(contentAlignment = Alignment.Center) {
-                                if (!logoUrl.isNullOrBlank()) {
-                                    AsyncImage(
-                                        model = logoUrl,
-                                        contentDescription = selectedRow.teamName,
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier.fillMaxSize().padding(7.dp)
-                                    )
-                                } else {
-                                    Text(
-                                        text = selectedRow.abbreviation.take(3),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-                        }
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = info?.teamName ?: selectedRow.teamName,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            val sub = listOfNotNull(
-                                info?.standingSummary?.takeIf { it.isNotBlank() }
-                                    ?: "#${selectedRow.rank} · ${league.localizedDisplayName(strings.language)}",
-                                info?.record?.takeIf { it.isNotBlank() }
-                            ).joinToString(" · ")
-                            Text(
-                                text = sub,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2
-                            )
-                        }
-                        FilledTonalIconToggleButton(
-                            checked = isFav,
-                            onCheckedChange = {
-                                onToggleFavoriteTeam(
-                                    selectedRow.teamId,
-                                    league.id,
-                                    info?.teamName ?: selectedRow.teamName,
-                                    info?.teamAbbr ?: selectedRow.abbreviation,
-                                    info?.logoUrl ?: selectedRow.logoUrl,
-                                    info?.colorHex
-                                )
-                            },
-                            colors = IconButtonDefaults.filledTonalIconToggleButtonColors(
-                                checkedContainerColor = teamAccent,
-                                checkedContentColor = Color.White
-                            ),
-                            modifier = Modifier.testTag("team_sheet_favorite_toggle")
-                        ) {
-                            Icon(
-                                imageVector = if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                contentDescription = if (isFav) strings.removeFollowCd else strings.addFollowCd,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                }
-
-                when {
-                    teamScheduleState.isLoading -> {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 36.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            ContainedLoadingIndicator(indicatorColor = teamAccent)
-                        }
-                    }
-                    teamScheduleState.errorMessage != null -> {
-                        Text(
-                            text = teamScheduleState.errorMessage,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 24.dp)
-                        )
-                    }
-                    info != null -> {
-                        if (info.recentGames.isNotEmpty()) {
-                            val formBadges = info.recentGames.take(5).filter { it.outcome.isNotBlank() }
-                            if (formBadges.isNotEmpty()) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Icon(Icons.Rounded.History, contentDescription = null, tint = teamAccent, modifier = Modifier.size(16.dp))
-                                    Text(
-                                        text = "近期戰績",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        formBadges.forEach { g ->
-                                            val bg = when (g.outcome) {
-                                                "W" -> MaterialTheme.colorScheme.primary
-                                                "L" -> MaterialTheme.colorScheme.error
-                                                else -> MaterialTheme.colorScheme.surfaceContainerHighest
-                                            }
-                                            val fg = when (g.outcome) {
-                                                "W" -> MaterialTheme.colorScheme.onPrimary
-                                                "L" -> MaterialTheme.colorScheme.onError
-                                                else -> MaterialTheme.colorScheme.onSurface
-                                            }
-                                            Surface(shape = CircleShape, color = bg) {
-                                                Text(
-                                                    text = g.outcome,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = fg,
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                info.recentGames.forEachIndexed { idx, g ->
-                                    ScheduleGameRow(
-                                        game = g,
-                                        teamAccent = teamAccent,
-                                        shape = segmentedListItemShape(idx, info.recentGames.size),
-                                        onClick = {
-                                            onCloseTeamSchedule()
-                                            onOpenMatch(g.matchId)
-                                        }
-                                    )
-                                }
-                            }
-                        }
-
-                        if (info.upcomingGames.isNotEmpty()) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.padding(top = 4.dp)
-                            ) {
-                                Icon(Icons.Rounded.CalendarMonth, contentDescription = null, tint = teamAccent, modifier = Modifier.size(16.dp))
-                                Text(
-                                    text = "接下來賽程",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                info.upcomingGames.forEachIndexed { idx, g ->
-                                    ScheduleGameRow(
-                                        game = g,
-                                        teamAccent = teamAccent,
-                                        shape = segmentedListItemShape(idx, info.upcomingGames.size),
-                                        onClick = {
-                                            onCloseTeamSchedule()
-                                            onOpenMatch(g.matchId)
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ScheduleGameRow(
-    game: TeamScheduleGame,
-    teamAccent: Color,
-    shape: RoundedCornerShape,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        shape = shape,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            if (!game.opponentLogoUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = game.opponentLogoUrl,
-                    contentDescription = game.opponentName,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(28.dp)
-                )
-            } else {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    modifier = Modifier.size(28.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(game.opponentAbbr.take(3), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(
-                    text = "${if (game.isHome) "vs" else "@"} ${game.opponentName}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = game.dateLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            if (game.outcome.isNotBlank()) {
-                val badgeColor = when (game.outcome) {
-                    "W" -> MaterialTheme.colorScheme.primaryContainer
-                    "L" -> MaterialTheme.colorScheme.errorContainer
-                    else -> MaterialTheme.colorScheme.surfaceContainerHighest
-                }
-                val textColor = when (game.outcome) {
-                    "W" -> MaterialTheme.colorScheme.onPrimaryContainer
-                    "L" -> MaterialTheme.colorScheme.onErrorContainer
-                    else -> MaterialTheme.colorScheme.onSurface
-                }
-                Surface(shape = CircleShape, color = badgeColor) {
-                    Text(
-                        text = "${game.outcome}  ${game.scoreText}",
-                        style = ClockMonoStyle,
-                        fontWeight = FontWeight.Bold,
-                        color = textColor,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
-                }
-            } else {
-                Surface(
-                    shape = CircleShape,
-                    color = if (game.status == MatchStatus.LIVE) MaterialTheme.colorScheme.errorContainer
-                    else teamAccent.copy(alpha = 0.16f)
-                ) {
-                    Text(
-                        text = if (game.status == MatchStatus.LIVE) "LIVE" else game.dateLabel,
-                        style = ClockMonoStyle,
-                        color = if (game.status == MatchStatus.LIVE) MaterialTheme.colorScheme.error else teamAccent,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
-                }
-            }
-        }
+    if (renderTeamSheet) {
+        UnifiedTeamScheduleSheet(
+            teamScheduleState = teamScheduleState,
+            favoriteTeamKeys = favoriteTeamKeys,
+            reminderLeadMinutes = reminderLeadMinutes,
+            onCloseTeamSchedule = onCloseTeamSchedule,
+            onToggleFavoriteTeam = onToggleFavoriteTeam,
+            onOpenMatch = onOpenMatch
+        )
     }
 }
 
@@ -970,7 +798,11 @@ private fun PodiumSlot(
 }
 
 @Composable
-private fun StandingTableHeader(isSoccer: Boolean) {
+private fun StandingTableHeader(
+    isSoccer: Boolean,
+    sortMode: Int = 0,
+    onChangeSort: (Int) -> Unit = {}
+) {
     val strings = appStrings
     Row(
         modifier = Modifier
@@ -978,16 +810,45 @@ private fun StandingTableHeader(isSoccer: Boolean) {
             .padding(horizontal = 14.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text("#", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(26.dp))
+        Text(
+            text = if (sortMode == 0) "#▼" else "#",
+            style = MaterialTheme.typography.labelSmall,
+            color = if (sortMode == 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(28.dp).minimumInteractiveComponentSize().clickable { onChangeSort(0) }
+        )
         Text(strings.tableTeam, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
         if (isSoccer) {
             Text(strings.tablePlayed, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.width(30.dp))
-            Text("${strings.tableWins}/${strings.tableDraws}/${strings.tableLosses}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.width(66.dp))
-            Text(strings.tablePts, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.End, modifier = Modifier.width(52.dp))
+            Text(
+                text = if (sortMode == 1) "${strings.tableWins}▼/${strings.tableDraws}/${strings.tableLosses}" else "${strings.tableWins}/${strings.tableDraws}/${strings.tableLosses}",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (sortMode == 1) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.width(68.dp).minimumInteractiveComponentSize().clickable { onChangeSort(1) }
+            )
+            Text(
+                text = if (sortMode == 2) "${strings.tablePts}▼" else strings.tablePts,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                textAlign = TextAlign.End,
+                modifier = Modifier.width(54.dp).minimumInteractiveComponentSize().clickable { onChangeSort(2) }
+            )
         } else {
-            Text(strings.tableWins, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.width(32.dp))
+            Text(
+                text = if (sortMode == 1) "${strings.tableWins}▼" else strings.tableWins,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (sortMode == 1) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.width(36.dp).minimumInteractiveComponentSize().clickable { onChangeSort(1) }
+            )
             Text(strings.tableLosses, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.width(32.dp))
-            Text(strings.tableWinPct, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.End, modifier = Modifier.width(52.dp))
+            Text(
+                text = if (sortMode == 2) "${strings.tableWinPct}▼" else strings.tableWinPct,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                textAlign = TextAlign.End,
+                modifier = Modifier.width(54.dp).minimumInteractiveComponentSize().clickable { onChangeSort(2) }
+            )
             Text("STRK", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.width(44.dp).padding(end = 6.dp))
         }
     }

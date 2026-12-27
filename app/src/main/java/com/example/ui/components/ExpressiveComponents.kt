@@ -1,9 +1,12 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -14,6 +17,8 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -75,6 +80,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -83,6 +89,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -230,22 +237,60 @@ fun TeamLogoBadge(
     }
 }
 
+private val failedAvatarUrls: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+private fun normalizeHttpsUrl(raw: String?): String? {
+    val trimmed = raw?.trim().orEmpty()
+    return when {
+        trimmed.startsWith("https://", ignoreCase = true) -> trimmed
+        trimmed.startsWith("http://", ignoreCase = true) -> "https://" + trimmed.removePrefix("http://")
+        trimmed.startsWith("//") -> "https:$trimmed"
+        else -> null
+    }
+}
+
 @Composable
 fun PlayerAvatar(
     playerName: String,
     headshotUrl: String?,
     size: Dp = 56.dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    headshotUrls: List<String> = emptyList(),
+    fallbackLogoUrl: String? = null,
+    teamColorHex: String? = null,
+    jerseyNumber: String? = null
 ) {
     val context = LocalContext.current
-    var failed by remember(headshotUrl) { mutableStateOf(false) }
+    val candidates = remember(headshotUrl, headshotUrls, fallbackLogoUrl) {
+        buildList {
+            normalizeHttpsUrl(headshotUrl)?.let { add(it) }
+            headshotUrls.forEach { normalizeHttpsUrl(it)?.let { u -> if (u !in this) add(u) } }
+            normalizeHttpsUrl(fallbackLogoUrl)?.let { if (it !in this) add(it) }
+        }
+    }
+    var attemptIdx by remember(candidates) {
+        mutableIntStateOf(
+            candidates.indexOfFirst { it !in failedAvatarUrls }.let { if (it == -1) candidates.size else it }
+        )
+    }
+    val activeUrl = candidates.getOrNull(attemptIdx)
+    val isTeamOrFlag = activeUrl != null &&
+        normalizeHttpsUrl(fallbackLogoUrl) == activeUrl &&
+        !activeUrl.contains("/headshots/")
+
     val initials = remember(playerName) {
         playerName.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
             .take(2).joinToString("") { it.first().uppercase() }.ifBlank { "?" }
     }
+    val accentColor = if (!teamColorHex.isNullOrBlank()) {
+        readableTeamAccent(teamColorHex, MaterialTheme.colorScheme.primary)
+    } else {
+        MaterialTheme.colorScheme.primary
+    }
+
     Surface(
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.primaryContainer,
+        color = accentColor.copy(alpha = 0.16f),
         modifier = modifier.size(size)
     ) {
         Box(
@@ -254,33 +299,66 @@ fun PlayerAvatar(
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            MaterialTheme.colorScheme.primaryContainer,
-                            MaterialTheme.colorScheme.secondaryContainer
+                            accentColor.copy(alpha = 0.24f),
+                            MaterialTheme.colorScheme.surfaceContainerHigh
                         )
                     )
                 ),
             contentAlignment = Alignment.Center
         ) {
-            if (!headshotUrl.isNullOrBlank() && !failed) {
-                val request = remember(headshotUrl, context) {
-                    ImageRequest.Builder(context).data(headshotUrl).size(256).crossfade(true).memoryCachePolicy(coil.request.CachePolicy.ENABLED).diskCachePolicy(coil.request.CachePolicy.ENABLED).build()
+            if (activeUrl != null) {
+                val request = remember(activeUrl, context) {
+                    ImageRequest.Builder(context)
+                        .data(activeUrl)
+                        .size(256)
+                        .crossfade(true)
+                        .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
+                        .diskCachePolicy(coil.request.CachePolicy.ENABLED)
+                        .build()
                 }
                 AsyncImage(
                     model = request,
                     contentDescription = playerName,
-                    onError = { failed = true },
-                    alignment = Alignment.TopCenter,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
+                    onError = {
+                        if (failedAvatarUrls.size < 512) failedAvatarUrls.add(activeUrl)
+                        var next = attemptIdx + 1
+                        while (next < candidates.size && candidates[next] in failedAvatarUrls) next++
+                        attemptIdx = next
+                    },
+                    alignment = if (isTeamOrFlag) Alignment.Center else Alignment.TopCenter,
+                    modifier = if (isTeamOrFlag) {
+                        Modifier
+                            .fillMaxSize()
+                            .padding((size * 0.18f).coerceAtLeast(4.dp))
+                    } else {
+                        Modifier.fillMaxSize()
+                    },
+                    contentScale = if (isTeamOrFlag) ContentScale.Fit else ContentScale.Crop
                 )
             } else {
-                Text(
-                    text = initials,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    maxLines = 1
-                )
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    val badgeText = jerseyNumber?.takeIf { it.isNotBlank() && it.length <= 3 }?.let { "#$it" }
+                    if (badgeText != null && size >= 38.dp) {
+                        Text(
+                            text = badgeText,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = accentColor,
+                            maxLines = 1
+                        )
+                    } else {
+                        Text(
+                            text = initials,
+                            style = if (size >= 48.dp) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = accentColor,
+                            maxLines = 1
+                        )
+                    }
+                }
             }
         }
     }
@@ -295,15 +373,34 @@ fun PulsingLiveDot(
     val transition = rememberInfiniteTransition(label = "live_dot_pulse")
     val pulseAlpha = transition.animateFloat(
         initialValue = 1f,
-        targetValue = 0.35f,
+        targetValue = 0.45f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "live_dot_alpha"
     )
+    val haloProgress = transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1600, easing = LinearOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "live_dot_halo"
+    )
     Canvas(modifier = modifier.size(size)) {
-        drawCircle(color = color.copy(alpha = pulseAlpha.value))
+        val baseRadius = this.size.minDimension / 2f
+        val haloRadius = baseRadius * (1f + haloProgress.value * 1.25f)
+        val haloAlpha = (1f - haloProgress.value) * 0.48f
+        drawCircle(
+            color = color.copy(alpha = haloAlpha),
+            radius = haloRadius
+        )
+        drawCircle(
+            color = color.copy(alpha = pulseAlpha.value),
+            radius = baseRadius
+        )
     }
 }
 
@@ -356,11 +453,12 @@ fun RollingScoreText(
     AnimatedContent(
         targetState = scoreText,
         transitionSpec = {
-            (slideInVertically(motion.fastSpatialSpec()) { it / 2 } + fadeIn(motion.fastEffectsSpec()))
-                .togetherWith(slideOutVertically(motion.fastSpatialSpec()) { -it / 2 } + fadeOut(motion.fastEffectsSpec()))
+            ((slideInVertically(motion.fastSpatialSpec()) { it / 2 } + fadeIn(motion.fastEffectsSpec()))
+                .togetherWith(slideOutVertically(motion.fastSpatialSpec()) { -it / 2 } + fadeOut(motion.fastEffectsSpec())))
+                .using(SizeTransform(clip = true))
         },
         label = "rolling_score",
-        modifier = modifier
+        modifier = modifier.clipToBounds()
     ) { value ->
         Text(
             text = value,
@@ -551,11 +649,24 @@ fun FeaturedLiveHeroCard(
     val homeLeading = match.homeTeam.isWinner || match.homeTeam.score > match.awayTeam.score
     val isTied = !awayLeading && !homeLeading
 
+    val heroInteraction = remember { MutableInteractionSource() }
+    val heroPressed by heroInteraction.collectIsPressedAsState()
+    val heroScale by animateFloatAsState(
+        targetValue = if (heroPressed) 0.985f else 1f,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "hero_press_scale"
+    )
+
     Surface(
         onClick = onWatchClick,
+        interactionSource = heroInteraction,
         modifier = modifier
             .fillMaxWidth()
             .then(if (applyHorizontalPadding) Modifier.padding(horizontal = 16.dp) else Modifier)
+            .graphicsLayer {
+                scaleX = heroScale
+                scaleY = heroScale
+            }
             .testTag("featured_hero_card_${match.id}"),
         shape = RoundedCornerShape(28.dp),
         color = surfaceBase,
@@ -797,6 +908,7 @@ private fun HeroTeamColumn(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun MatchScoreCard(
     match: MatchItem,
@@ -806,7 +918,8 @@ fun MatchScoreCard(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(22.dp),
     favoriteTeamKeys: Set<String> = emptySet(),
-    hideSpoilers: Boolean = false
+    hideSpoilers: Boolean = false,
+    hideOdds: Boolean = false
 ) {
     val isLive = match.status == MatchStatus.LIVE
     val liveColor = MaterialTheme.colorScheme.error
@@ -825,10 +938,23 @@ fun MatchScoreCard(
         parseTeamAccent(match.homeTeam.colorHex, MaterialTheme.colorScheme.primary)
     } else Color.Transparent
 
+    val cardInteraction = remember { MutableInteractionSource() }
+    val cardPressed by cardInteraction.collectIsPressedAsState()
+    val cardScale by animateFloatAsState(
+        targetValue = if (cardPressed) 0.985f else 1f,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "match_card_press_scale"
+    )
+
     Surface(
         onClick = onClick,
+        interactionSource = cardInteraction,
         modifier = modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = cardScale
+                scaleY = cardScale
+            }
             .sharedMatchBounds(MatchSharedElementKey(match.id, MatchSharedElementPart.CARD))
             .testTag("match_card_${match.id}"),
         shape = shape,
@@ -968,14 +1094,15 @@ fun MatchScoreCard(
                     !match.headline.isNullOrBlank() -> match.headline
                     else -> null
                 }
+                val oddsVisible = match.oddsDisplay?.takeIf { !hideOdds }
                 val footerSecondary = when {
                     match.status == MatchStatus.UPCOMING -> listOfNotNull(
-                        match.oddsDisplay,
+                        oddsVisible,
                         match.venue.takeIf { it.isNotBlank() && it != match.shortName }
                     ).joinToString(" · ").takeIf { it.isNotBlank() }
                     isLive && !match.situationText.isNullOrBlank() && !match.leaderSnippet.isNullOrBlank() -> match.leaderSnippet
                     !match.seriesOrRound.isNullOrBlank() && footerPrimary != match.seriesOrRound -> match.seriesOrRound
-                    !match.oddsDisplay.isNullOrBlank() && match.status == MatchStatus.LIVE -> match.oddsDisplay
+                    !oddsVisible.isNullOrBlank() && match.status == MatchStatus.LIVE -> oddsVisible
                     else -> null
                 }
                 val footerLine = listOfNotNull(footerPrimary, footerSecondary)
@@ -1117,7 +1244,7 @@ private fun TeamScoreLine(
                         RollingScoreText(
                             scoreText = team.scoreText,
                             isLeading = isLeading || isTied,
-                            animate = false,
+                            animate = status == MatchStatus.LIVE,
                             color = when {
                                 status == MatchStatus.LIVE && isLeading -> MaterialTheme.colorScheme.primary
                                 status == MatchStatus.LIVE && isTied -> MaterialTheme.colorScheme.onSurface

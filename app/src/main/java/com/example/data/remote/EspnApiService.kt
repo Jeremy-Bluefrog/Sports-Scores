@@ -46,6 +46,33 @@ interface EspnApiService {
         @Path("teamId") teamId: String
     ): ResponseBody
 
+    @GET("apis/site/v2/sports/{sport}/{league}/teams/{teamId}")
+    suspend fun getTeamRoster(
+        @Path("sport") sport: String,
+        @Path("league") league: String,
+        @Path("teamId") teamId: String,
+        @Query("enable") enable: String = "roster"
+    ): ResponseBody
+
+    @GET("apis/site/v2/sports/{sport}/{league}/teams/{teamId}/injuries")
+    suspend fun getTeamInjuries(
+        @Path("sport") sport: String,
+        @Path("league") league: String,
+        @Path("teamId") teamId: String
+    ): ResponseBody
+
+    @GET("apis/site/v2/sports/{sport}/{league}/leaders")
+    suspend fun getLeagueLeaders(
+        @Path("sport") sport: String,
+        @Path("league") league: String
+    ): ResponseBody
+
+    @GET("apis/site/v2/sports/{sport}/{league}/rankings")
+    suspend fun getLeagueRankings(
+        @Path("sport") sport: String,
+        @Path("league") league: String
+    ): ResponseBody
+
     @GET
     suspend fun fetchRawUrl(@Url url: String): ResponseBody
 

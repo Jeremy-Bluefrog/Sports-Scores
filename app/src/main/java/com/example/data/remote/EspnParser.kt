@@ -456,7 +456,10 @@ object EspnParser {
         )
     }
 
-    private fun extractHeadshotUrl(athlete: JSONObject, league: SportLeague?): String? {
+    private fun extractHeadshotUrl(athlete: JSONObject, league: SportLeague?): String? =
+        EspnExtrasParser.buildHeadshotCandidates(athlete, league).firstOrNull()
+
+    private fun extractHeadshotUrlLegacy(athlete: JSONObject, league: SportLeague?): String? {
         val objHref = athlete.optJSONObject("headshot")?.optString("href")
             ?.takeIf { it.startsWith("https://") }
         if (objHref != null) return objHref
@@ -848,8 +851,20 @@ object EspnParser {
                             if (valStr.isNotBlank()) parsedLines.add(valStr)
                         }
                     }
+                    val teamObj = c.optJSONObject("team")
+                    val cTeamId = teamObj?.optString("id").orEmpty()
+                    val cColor = teamObj?.optString("color")?.takeIf { it.isNotBlank() }
+                    val cLogo = EspnExtrasParser.normalizeHttps(
+                        teamObj?.optJSONArray("logos")?.optJSONObject(0)?.optString("href")
+                            ?: teamObj?.optString("logo")
+                    )
+                    val cRecord = c.optJSONArray("record")?.optJSONObject(0)?.optString("displayValue")?.takeIf { it.isNotBlank() }
                     if (isHome) {
                         updatedHome = updatedHome.copy(
+                            id = updatedHome.id.ifBlank { cTeamId },
+                            colorHex = updatedHome.colorHex ?: cColor,
+                            logoUrl = updatedHome.logoUrl ?: cLogo,
+                            record = updatedHome.record.ifBlank { cRecord.orEmpty() },
                             score = rawScore.toIntOrNull() ?: updatedHome.score,
                             scoreText = if (st == MatchStatus.UPCOMING) "-" else rawScore.ifBlank { updatedHome.scoreText },
                             isWinner = c.optBoolean("winner", updatedHome.isWinner),
@@ -857,6 +872,10 @@ object EspnParser {
                         )
                     } else if (isAway) {
                         updatedAway = updatedAway.copy(
+                            id = updatedAway.id.ifBlank { cTeamId },
+                            colorHex = updatedAway.colorHex ?: cColor,
+                            logoUrl = updatedAway.logoUrl ?: cLogo,
+                            record = updatedAway.record.ifBlank { cRecord.orEmpty() },
                             score = rawScore.toIntOrNull() ?: updatedAway.score,
                             scoreText = if (st == MatchStatus.UPCOMING) "-" else rawScore.ifBlank { updatedAway.scoreText },
                             isWinner = c.optBoolean("winner", updatedAway.isWinner),
@@ -893,6 +912,36 @@ object EspnParser {
         val seasonSeriesSummary = runCatching {
             parseSeasonSeriesSummary(root.optJSONArray("seasonseries"))
         }.getOrNull()
+        val headToHeadGames = runCatching {
+            EspnExtrasParser.parseHeadToHeadGames(root.optJSONArray("seasonseries"))
+        }.getOrDefault(emptyList())
+        val injuries = runCatching {
+            EspnExtrasParser.parseSummaryInjuries(root.optJSONArray("injuries"), fallbackMatch.league)
+        }.getOrDefault(emptyList())
+        val (awayLineup, homeLineup) = runCatching {
+            EspnExtrasParser.parseSummaryLineups(
+                root = root,
+                awayTeamId = fallbackMatch.awayTeam.id,
+                homeTeamId = fallbackMatch.homeTeam.id,
+                league = fallbackMatch.league
+            )
+        }.getOrDefault(emptyList<com.example.data.model.LineupPlayer>() to emptyList())
+        val predictor = runCatching {
+            EspnExtrasParser.parsePredictorAndPickcenter(root)
+        }.getOrNull()
+        val shotCoordinates = runCatching {
+            if (fallbackMatch.league.category == SportCategory.BASKETBALL) {
+                EspnExtrasParser.parseShotCoordinates(root, fallbackMatch.homeTeam.id)
+            } else emptyList()
+        }.getOrDefault(emptyList())
+        val weatherSummary = runCatching {
+            EspnExtrasParser.parseWeatherSummary(root)
+        }.getOrNull()
+        val driveInfo = runCatching {
+            if (fallbackMatch.league.category == SportCategory.FOOTBALL) {
+                EspnExtrasParser.parseDriveInfo(root)
+            } else null
+        }.getOrNull()
 
         return MatchDetail(
             match = updatedMatch,
@@ -906,7 +955,15 @@ object EspnParser {
             playerBoxScores = playerBoxScores,
             awayRecentForm = awayForm,
             homeRecentForm = homeForm,
-            seasonSeriesSummary = seasonSeriesSummary
+            seasonSeriesSummary = seasonSeriesSummary,
+            headToHeadGames = headToHeadGames,
+            injuries = injuries,
+            awayLineup = awayLineup,
+            homeLineup = homeLineup,
+            predictor = predictor,
+            shotCoordinates = shotCoordinates,
+            weatherSummary = weatherSummary,
+            driveInfo = driveInfo
         )
     }
 
@@ -1059,13 +1116,19 @@ object EspnParser {
                 val catName = cat.optString("displayName", cat.optString("name", ""))
                 val leader = cat.optJSONArray("leaders")?.optJSONObject(0) ?: continue
                 val athlete = leader.optJSONObject("athlete") ?: continue
+                val teamJson = teamGroup.optJSONObject("team")
+                val teamColor = teamJson?.optString("color")?.takeIf { it.isNotBlank() }
+                val candidates = EspnExtrasParser.buildHeadshotCandidates(athlete, league)
                 result.add(
                     GameLeader(
                         category = localizeLeaderCategory(catName),
                         playerName = athlete.optString("displayName", athlete.optString("shortName", "")),
                         teamAbbreviation = teamAbbr,
                         displayValue = leader.optString("displayValue", ""),
-                        headshotUrl = extractHeadshotUrl(athlete, league)
+                        headshotUrl = candidates.firstOrNull(),
+                        headshotUrls = candidates,
+                        teamColorHex = teamColor,
+                        jerseyNumber = athlete.optString("jersey", "").takeIf { it.isNotBlank() }
                     )
                 )
                 if (result.size >= 12) return result
@@ -1287,14 +1350,17 @@ object EspnParser {
                 if (statsArr.length() == 0) continue
                 val vals = (0 until maxCols).map { idx -> statsArr.optString(idx, "-") }
                 val pos = athlete.optJSONObject("position")?.optString("abbreviation", "").orEmpty()
+                val candidates = EspnExtrasParser.buildHeadshotCandidates(athlete, league)
                 playerLines.add(
                     PlayerStatLine(
                         playerName = athlete.optString("displayName", athlete.optString("shortName", "")),
                         shortName = athlete.optString("shortName", athlete.optString("displayName", "")),
                         position = pos,
-                        headshotUrl = extractHeadshotUrl(athlete, league),
+                        headshotUrl = candidates.firstOrNull(),
                         stats = vals,
-                        isStarter = aObj.optBoolean("starter", false)
+                        isStarter = aObj.optBoolean("starter", false),
+                        headshotUrls = candidates,
+                        jerseyNumber = athlete.optString("jersey", "").takeIf { it.isNotBlank() }
                     )
                 )
                 if (playerLines.size >= 14) break
@@ -1449,6 +1515,7 @@ object EspnParser {
                 selfScore.isNotBlank() && selfScore == oppScore -> "D"
                 else -> ""
             }
+            val venueName = comp.optJSONObject("venue")?.optString("fullName", "").orEmpty()
             val item = TeamScheduleGame(
                 matchId = "${league.id}_$evId",
                 eventId = evId,
@@ -1459,7 +1526,9 @@ object EspnParser {
                 isHome = isHome,
                 status = status,
                 scoreText = scoreText,
-                outcome = outcome
+                outcome = outcome,
+                startTimeMillis = dateMs,
+                venue = venueName
             )
             if (status == MatchStatus.FINAL) recent.add(item) else upcoming.add(item)
         }

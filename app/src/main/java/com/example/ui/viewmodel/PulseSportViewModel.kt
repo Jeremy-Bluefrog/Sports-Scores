@@ -9,20 +9,27 @@ import com.example.data.model.AlertType
 import com.example.data.model.FavoriteTeam
 import com.example.data.model.FollowedMatch
 import com.example.data.model.HighlightVideo
+import com.example.data.model.LeagueLeaderGroup
 import com.example.data.model.MatchDetail
 import com.example.data.model.MatchItem
 import com.example.data.model.MatchStatus
 import com.example.data.model.NewsArticle
 import com.example.data.model.NewsTranslation
 import com.example.data.model.NotificationRecord
+import com.example.data.model.SavedNewsArticle
 import com.example.data.model.ScoreAlertEvent
 import com.example.data.model.SportLeague
 import com.example.data.model.StandingGroup
 import com.example.data.model.StandingRow
+import com.example.data.model.TeamInfo
+import com.example.data.model.TeamRankingEntry
 import com.example.data.model.TeamScheduleInfo
+import com.example.data.model.UserMatchPick
 import com.example.data.remote.EspnApiService
 import com.example.data.repository.SportsRepository
 import com.example.notifications.LiveNotificationHelper
+import com.example.util.CalendarIntentHelper
+import com.example.widget.PulseScoreWidgetProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -79,9 +86,13 @@ data class StandingsNewsUiState(
     val selectedStandingsLeague: SportLeague = SportLeague.NBA,
     val selectedNewsLeague: SportLeague = SportLeague.ALL,
     val standings: List<StandingGroup> = emptyList(),
+    val leaders: List<LeagueLeaderGroup> = emptyList(),
+    val rankings: List<TeamRankingEntry> = emptyList(),
     val news: List<NewsArticle> = emptyList(),
     val videos: List<HighlightVideo> = emptyList(),
     val isLoadingStandings: Boolean = false,
+    val isLoadingLeaders: Boolean = false,
+    val isLoadingRankings: Boolean = false,
     val isLoadingNews: Boolean = false,
     val errorMessage: String? = null
 )
@@ -121,6 +132,9 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
     )
     val notificationPermissionGranted: StateFlow<Boolean> = _notificationPermissionGranted.asStateFlow()
 
+    private val _pinnedLiveMatchIds = MutableStateFlow<Set<String>>(emptySet())
+    val pinnedLiveMatchIds: StateFlow<Set<String>> = _pinnedLiveMatchIds.asStateFlow()
+
     val followedMatches: StateFlow<List<FollowedMatch>> = repository.followedMatchesFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -142,10 +156,20 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
     val settings: StateFlow<AlertSettings> = repository.settingsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AlertSettings())
 
+    val savedNews: StateFlow<List<SavedNewsArticle>> = repository.savedNewsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val userPicks: StateFlow<List<UserMatchPick>> = repository.userPicksFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private var leadersLoadJob: Job? = null
+    private var rankingsLoadJob: Job? = null
+
     private var pollingJob: Job? = null
     private var scoreRefreshJob: Job? = null
     private var detailLoadJob: Job? = null
     private var teamScheduleJob: Job? = null
+    private var lastOpenedTeamSchedule: TeamScheduleInfo? = null
     private var standingsLoadJob: Job? = null
     private var newsLoadJob: Job? = null
     private var isForeground: Boolean = true
@@ -301,17 +325,42 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
                             ensureNewsLoaded()
                         }
                     }
-                    // Deliver real push notifications for detected live score diffs
+                    // Settle any pending user match picks when games reach FINAL
+                    viewModelScope.launch {
+                        repository.settleUserPicks(matches)
+                    }
+                    // Refresh Home Screen Widget snapshot & pinned live scoreboard notifications for today
+                    if (requestedOffset == 0) {
+                        PulseScoreWidgetProvider.saveSnapshotAndRefresh(
+                            context = getApplication(),
+                            matches = matches,
+                            favoriteTeams = favoriteTeams.value,
+                            hideSpoilers = settings.value.hideSpoilers,
+                            updatedLabel = timeStr
+                        )
+                        syncPinnedLiveNotifications(matches)
+                    }
+                    // Deliver real push notifications for detected live score diffs (respecting Quiet Hours)
                     if (alerts.isNotEmpty()) {
+                        val currentSettings = settings.value
+                        val nowHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+                        val inQuietHours = currentSettings.quietHoursEnabled &&
+                            CalendarIntentHelper.isWithinQuietHours(
+                                hourOfDay = nowHour,
+                                startHour = currentSettings.quietStartHour,
+                                endHour = currentSettings.quietEndHour
+                            )
                         alerts.forEach { alert ->
                             val logId = repository.logNotification(alert)
-                            LiveNotificationHelper.postScoreNotification(
-                                getApplication(),
-                                alert,
-                                notificationCounter++
-                            )
-                            if (logId > 0) {
-                                _snackbarMessage.tryEmit("${alert.title}：${alert.body}")
+                            if (!inQuietHours) {
+                                LiveNotificationHelper.postScoreNotification(
+                                    getApplication(),
+                                    alert,
+                                    notificationCounter++
+                                )
+                                if (logId > 0) {
+                                    _snackbarMessage.tryEmit("${alert.title}：${alert.body}")
+                                }
                             }
                         }
                     } else if (isManual && forceRefresh) {
@@ -346,10 +395,63 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
             val fromCache = repository.cachedMatchesFlow.first().firstOrNull { it.id == matchId }
             if (fromCache != null) {
                 loadDetailForMatch(fromCache)
+                return@launch
+            }
+            val scheduleFallback = buildMatchFromTeamSchedule(matchId)
+            if (scheduleFallback != null) {
+                loadDetailForMatch(scheduleFallback)
             } else {
                 _detailState.value = MatchDetailUiState(errorMessage = "找不到該場賽事資料")
             }
         }
+    }
+
+    private fun buildMatchFromTeamSchedule(matchId: String): MatchItem? {
+        val info = _teamScheduleState.value.info ?: lastOpenedTeamSchedule ?: return null
+        val game = (info.upcomingGames + info.recentGames).firstOrNull { it.matchId == matchId } ?: return null
+        val ownTeam = TeamInfo(
+            id = info.teamId,
+            name = info.teamName,
+            shortName = info.teamAbbr.ifBlank { info.teamName },
+            abbreviation = info.teamAbbr,
+            logoUrl = info.logoUrl,
+            colorHex = info.colorHex,
+            record = info.record,
+            score = 0,
+            scoreText = if (game.status == MatchStatus.UPCOMING) "-" else game.scoreText.substringBefore("-").trim(),
+            isWinner = game.outcome == "W"
+        )
+        val oppTeam = TeamInfo(
+            id = "",
+            name = game.opponentName,
+            shortName = game.opponentAbbr.ifBlank { game.opponentName },
+            abbreviation = game.opponentAbbr,
+            logoUrl = game.opponentLogoUrl,
+            colorHex = null,
+            record = "",
+            score = 0,
+            scoreText = if (game.status == MatchStatus.UPCOMING) "-" else game.scoreText.substringAfter("-", "-").trim(),
+            isWinner = game.outcome == "L"
+        )
+        val homeTeam = if (game.isHome) ownTeam else oppTeam
+        val awayTeam = if (game.isHome) oppTeam else ownTeam
+        return MatchItem(
+            id = game.matchId,
+            league = info.league,
+            name = "${awayTeam.shortName} vs ${homeTeam.shortName}",
+            shortName = "${awayTeam.abbreviation} @ ${homeTeam.abbreviation}",
+            status = game.status,
+            statusDetail = game.dateLabel,
+            clock = "",
+            period = 0,
+            startTimeIso = "",
+            startTimeMillis = game.startTimeMillis,
+            homeTeam = homeTeam,
+            awayTeam = awayTeam,
+            venue = game.venue,
+            broadcasts = emptyList(),
+            officialUrl = null
+        )
     }
 
     private fun loadDetailForMatch(target: MatchItem) {
@@ -370,6 +472,13 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
             repository.fetchMatchDetail(target)
                 .onSuccess { detail ->
                     _detailState.value = MatchDetailUiState(isLoading = false, detail = detail)
+                    if (detail.match.id in _pinnedLiveMatchIds.value) {
+                        LiveNotificationHelper.postPinnedLiveActivity(
+                            context = getApplication(),
+                            match = detail.match,
+                            latestPlay = detail.plays.firstOrNull()?.text
+                        )
+                    }
                 }
                 .onFailure {
                     _detailState.value = MatchDetailUiState(
@@ -596,6 +705,7 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
         teamScheduleJob = viewModelScope.launch {
             repository.fetchTeamSchedule(league, row)
                 .onSuccess { info ->
+                    lastOpenedTeamSchedule = info
                     _teamScheduleState.update {
                         if (it.row?.teamId == row.teamId) it.copy(isLoading = false, info = info)
                         else it
@@ -610,14 +720,175 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun openFavoriteTeamSchedule(team: FavoriteTeam) {
+        val lg = SportLeague.fromId(team.leagueId)
+        val syntheticRow = StandingRow(
+            rank = 0,
+            teamId = team.teamId,
+            teamName = team.name,
+            abbreviation = team.abbreviation,
+            logoUrl = team.logoUrl,
+            played = "-",
+            wins = "-",
+            losses = "-",
+            draws = "-",
+            pointsOrPct = "-",
+            streak = "",
+            note = null
+        )
+        openTeamSchedule(lg, syntheticRow)
+    }
+
+    fun loadLeagueLeaders(league: SportLeague, forceRefresh: Boolean = false) {
+        leadersLoadJob?.cancel()
+        val target = if (league == SportLeague.ALL) SportLeague.NBA else league
+        _standingsNewsState.update { it.copy(isLoadingLeaders = true) }
+        leadersLoadJob = viewModelScope.launch {
+            repository.fetchLeagueLeaders(target, forceRefresh)
+                .onSuccess { list ->
+                    _standingsNewsState.update { it.copy(leaders = list, isLoadingLeaders = false) }
+                }
+                .onFailure {
+                    _standingsNewsState.update { it.copy(leaders = emptyList(), isLoadingLeaders = false) }
+                }
+        }
+    }
+
+    fun loadLeagueRankings(league: SportLeague, forceRefresh: Boolean = false) {
+        rankingsLoadJob?.cancel()
+        _standingsNewsState.update { it.copy(isLoadingRankings = true) }
+        rankingsLoadJob = viewModelScope.launch {
+            repository.fetchLeagueRankings(league, forceRefresh)
+                .onSuccess { list ->
+                    _standingsNewsState.update { it.copy(rankings = list, isLoadingRankings = false) }
+                }
+                .onFailure {
+                    _standingsNewsState.update { it.copy(rankings = emptyList(), isLoadingRankings = false) }
+                }
+        }
+    }
+
+    fun toggleSavedNews(article: NewsArticle) {
+        val currentlySaved = savedNews.value.any { it.articleId == article.id }
+        viewModelScope.launch {
+            repository.toggleSavedNews(article, currentlySaved)
+            _snackbarMessage.tryEmit(
+                if (currentlySaved) "已從收藏移除" else "已加入新聞收藏"
+            )
+        }
+    }
+
+    fun pickMatchWinner(match: MatchItem, teamId: String, teamAbbr: String) {
+        val existing = userPicks.value.firstOrNull { it.matchId == match.id }
+        viewModelScope.launch {
+            if (existing?.pickedTeamId == teamId) {
+                repository.removeUserPick(match.id)
+                _snackbarMessage.tryEmit("已取消賽前預測")
+            } else {
+                repository.saveUserPick(match, teamId, teamAbbr)
+                _snackbarMessage.tryEmit("已預測 $teamAbbr 勝出")
+            }
+        }
+    }
+
+    fun clearUserPicks() {
+        viewModelScope.launch {
+            repository.clearUserPicks()
+            _snackbarMessage.tryEmit("已清除個人預測紀錄")
+        }
+    }
+
+    fun buildTrackingExportText(): String {
+        val favs = favoriteTeams.value
+        val pins = pinnedLeagueIds.value
+        val follows = followedMatches.value
+        val picks = userPicks.value
+        val wins = picks.count { it.result == "WIN" }
+        val settled = picks.count { it.result == "WIN" || it.result == "LOSS" }
+        return buildString {
+            appendLine("Sports Scores 個人追蹤備份")
+            appendLine("──────────────")
+            if (pins.isNotEmpty()) {
+                appendLine("置頂聯盟 (${pins.size})：" + pins.joinToString(", ") { SportLeague.fromId(it).shortName })
+            }
+            if (favs.isNotEmpty()) {
+                appendLine("喜愛球隊 (${favs.size})：" + favs.joinToString(", ") { "${it.name} (${SportLeague.fromId(it.leagueId).shortName})" })
+            }
+            if (follows.isNotEmpty()) {
+                appendLine("關注賽事 (${follows.size})：")
+                follows.forEach { appendLine("• ${it.title}") }
+            }
+            if (picks.isNotEmpty()) {
+                val pct = if (settled > 0) "${(wins * 100 / settled)}%" else "-"
+                appendLine("預測戰績：${wins}/${settled} ($pct)")
+            }
+            appendLine("提醒設定：提前 ${settings.value.reminderLeadMinutes} 分鐘" +
+                if (settings.value.quietHoursEnabled) " · 勿擾 ${settings.value.quietStartHour}:00–${settings.value.quietEndHour}:00" else "")
+        }.trim()
+    }
+
     fun closeTeamSchedule() {
         teamScheduleJob?.cancel()
         _teamScheduleState.value = TeamScheduleUiState()
     }
 
+    fun togglePinLiveActivity(match: MatchItem, latestPlay: String? = null) {
+        val current = _pinnedLiveMatchIds.value
+        if (match.id in current) {
+            _pinnedLiveMatchIds.value = current - match.id
+            LiveNotificationHelper.cancelPinnedLiveActivity(getApplication(), match.id)
+            _snackbarMessage.tryEmit("已取消釘選即時戰況")
+        } else {
+            refreshPermissionStatus()
+            val posted = LiveNotificationHelper.postPinnedLiveActivity(
+                context = getApplication(),
+                match = match,
+                latestPlay = latestPlay
+            )
+            if (posted) {
+                _pinnedLiveMatchIds.value = current + match.id
+                _snackbarMessage.tryEmit("已釘選至系統通知欄即時更新")
+            } else {
+                _snackbarMessage.tryEmit("請先允許系統通知權限以釘選即時戰況")
+            }
+        }
+    }
+
+    private fun syncPinnedLiveNotifications(matches: List<MatchItem>) {
+        val pinned = _pinnedLiveMatchIds.value
+        if (pinned.isEmpty()) return
+        val byId = matches.associateBy { it.id }
+        val completedIds = mutableSetOf<String>()
+        pinned.forEach { id ->
+            val m = byId[id] ?: return@forEach
+            val latestPlay = _detailState.value.detail?.takeIf { it.match.id == id }?.plays?.firstOrNull()?.text
+            LiveNotificationHelper.postPinnedLiveActivity(getApplication(), m, latestPlay)
+            if (m.status == MatchStatus.FINAL) {
+                completedIds.add(id)
+            }
+        }
+        if (completedIds.isNotEmpty()) {
+            _pinnedLiveMatchIds.update { it - completedIds }
+        }
+    }
+
     fun updateSettings(transform: (AlertSettings) -> AlertSettings) {
         viewModelScope.launch {
-            repository.updateSettings(transform(settings.value))
+            val prev = settings.value
+            val next = transform(prev)
+            repository.updateSettings(next)
+            if (prev.hideSpoilers != next.hideSpoilers) {
+                val currentMatches = _scoreboardState.value.matches
+                if (currentMatches.isNotEmpty()) {
+                    PulseScoreWidgetProvider.saveSnapshotAndRefresh(
+                        context = getApplication(),
+                        matches = currentMatches,
+                        favoriteTeams = favoriteTeams.value,
+                        hideSpoilers = next.hideSpoilers,
+                        updatedLabel = _scoreboardState.value.lastUpdatedLabel.removePrefix("更新於 ")
+                    )
+                }
+            }
         }
     }
 
@@ -690,6 +961,8 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
         detailLoadJob?.cancel()
         teamScheduleJob?.cancel()
         standingsLoadJob?.cancel()
+        leadersLoadJob?.cancel()
+        rankingsLoadJob?.cancel()
         newsLoadJob?.cancel()
     }
 }

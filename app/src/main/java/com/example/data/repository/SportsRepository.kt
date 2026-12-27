@@ -8,25 +8,34 @@ import com.example.data.local.FollowedMatchEntity
 import com.example.data.local.NotificationLogEntity
 import com.example.data.local.PinnedLeagueEntity
 import com.example.data.local.PulseSportDatabase
+import com.example.data.local.SavedNewsEntity
+import com.example.data.local.UserPickEntity
 import com.example.data.model.AlertSettings
 import com.example.data.model.AlertType
 import com.example.data.model.FavoriteTeam
 import com.example.data.model.FollowedMatch
 import com.example.data.model.HighlightVideo
+import com.example.data.model.InjuryEntry
+import com.example.data.model.LeagueLeaderGroup
+import com.example.data.model.LineupPlayer
 import com.example.data.model.MatchDetail
 import com.example.data.model.MatchItem
 import com.example.data.model.MatchStatus
 import com.example.data.model.NewsArticle
 import com.example.data.model.NewsTranslation
 import com.example.data.model.NotificationRecord
+import com.example.data.model.SavedNewsArticle
 import com.example.data.model.ScoreAlertEvent
 import com.example.data.model.SportCategory
 import com.example.data.model.SportLeague
 import com.example.data.model.StandingGroup
 import com.example.data.model.StandingRow
 import com.example.data.model.TeamInfo
+import com.example.data.model.TeamRankingEntry
 import com.example.data.model.TeamScheduleInfo
+import com.example.data.model.UserMatchPick
 import com.example.data.remote.EspnApiService
+import com.example.data.remote.EspnExtrasParser
 import com.example.data.remote.EspnParser
 import com.example.data.remote.SwimmingRssParser
 import org.json.JSONArray
@@ -59,6 +68,8 @@ class SportsRepository(
     private val newsCache = ConcurrentHashMap<String, CacheEntry<Pair<List<NewsArticle>, List<HighlightVideo>>>>()
     private val detailCache = ConcurrentHashMap<String, CacheEntry<MatchDetail>>()
     private val teamScheduleCache = ConcurrentHashMap<String, CacheEntry<TeamScheduleInfo>>()
+    private val leadersCache = ConcurrentHashMap<String, CacheEntry<List<LeagueLeaderGroup>>>()
+    private val rankingsCache = ConcurrentHashMap<String, CacheEntry<List<TeamRankingEntry>>>()
     private val translationCache = ConcurrentHashMap<String, NewsTranslation>()
 
     private val ymdFormatter = object : ThreadLocal<SimpleDateFormat>() {
@@ -125,6 +136,39 @@ class SportsRepository(
 
     val unreadCountFlow: Flow<Int> = db.notificationLogDao().observeUnreadCount()
 
+    val savedNewsFlow: Flow<List<SavedNewsArticle>> =
+        db.savedNewsDao().observeAll().map { list ->
+            list.map {
+                SavedNewsArticle(
+                    articleId = it.articleId,
+                    leagueId = it.leagueId,
+                    headline = it.headline,
+                    description = it.description,
+                    imageUrl = it.imageUrl,
+                    articleUrl = it.articleUrl,
+                    videoUrl = it.videoUrl,
+                    publishedDisplay = it.publishedDisplay,
+                    isVideo = it.isVideo,
+                    savedAt = it.savedAt
+                )
+            }
+        }
+
+    val userPicksFlow: Flow<List<UserMatchPick>> =
+        db.userPickDao().observeAll().map { list ->
+            list.map {
+                UserMatchPick(
+                    matchId = it.matchId,
+                    leagueId = it.leagueId,
+                    matchTitle = it.matchTitle,
+                    pickedTeamId = it.pickedTeamId,
+                    pickedTeamAbbr = it.pickedTeamAbbr,
+                    result = it.result,
+                    createdAt = it.createdAt
+                )
+            }
+        }
+
     val settingsFlow: Flow<AlertSettings> = db.alertSettingsDao().observe().map { entity ->
         entity?.let {
             AlertSettings(
@@ -140,7 +184,12 @@ class SportsRepository(
                 languageCode = it.languageCode,
                 themeMode = it.themeMode,
                 hideSpoilers = it.hideSpoilers,
-                hapticsEnabled = it.hapticsEnabled
+                hapticsEnabled = it.hapticsEnabled,
+                quietHoursEnabled = it.quietHoursEnabled,
+                quietStartHour = it.quietStartHour,
+                quietEndHour = it.quietEndHour,
+                reminderLeadMinutes = it.reminderLeadMinutes,
+                hideOdds = it.hideOdds
             )
         } ?: AlertSettings()
     }
@@ -613,21 +662,179 @@ class SportsRepository(
             return@withContext Result.success(it.data)
         }
         try {
-            val raw = api.getTeamSchedule(league.sportPath, league.leaguePath, row.teamId).use { it.string() }
-            val info = EspnParser.parseTeamSchedule(
-                json = raw,
-                league = league,
-                fallbackTeamId = row.teamId,
-                fallbackTeamName = row.teamName,
-                fallbackAbbr = row.abbreviation,
-                fallbackLogo = row.logoUrl
-            )
-            teamScheduleCache[cacheKey] = CacheEntry(info, now + STANDINGS_TTL_MS)
-            Result.success(info)
+            coroutineScope {
+                val scheduleDef = async {
+                    api.getTeamSchedule(league.sportPath, league.leaguePath, row.teamId).use { it.string() }
+                }
+                val rosterDef = async {
+                    runCatching {
+                        api.getTeamRoster(league.sportPath, league.leaguePath, row.teamId).use { it.string() }
+                    }.getOrNull()
+                }
+                val injuriesDef = async {
+                    runCatching {
+                        api.getTeamInjuries(league.sportPath, league.leaguePath, row.teamId).use { it.string() }
+                    }.getOrNull()
+                }
+                val raw = scheduleDef.await()
+                val baseInfo = EspnParser.parseTeamSchedule(
+                    json = raw,
+                    league = league,
+                    fallbackTeamId = row.teamId,
+                    fallbackTeamName = row.teamName,
+                    fallbackAbbr = row.abbreviation,
+                    fallbackLogo = row.logoUrl
+                )
+                val rosterJson = rosterDef.await()
+                val injuriesJson = injuriesDef.await()
+                val roster = if (!rosterJson.isNullOrBlank()) {
+                    runCatching {
+                        EspnExtrasParser.parseTeamRoster(
+                            json = rosterJson,
+                            league = league,
+                            teamId = baseInfo.teamId,
+                            teamAbbr = baseInfo.teamAbbr,
+                            teamColorHex = baseInfo.colorHex
+                        )
+                    }.getOrDefault(emptyList())
+                } else emptyList()
+                val injuries = if (!injuriesJson.isNullOrBlank()) {
+                    runCatching {
+                        EspnExtrasParser.parseTeamInjuries(
+                            json = injuriesJson,
+                            league = league,
+                            teamId = baseInfo.teamId,
+                            teamAbbr = baseInfo.teamAbbr,
+                            teamColorHex = baseInfo.colorHex
+                        )
+                    }.getOrDefault(emptyList())
+                } else emptyList()
+
+                val info = baseInfo.copy(rosterPlayers = roster, injuries = injuries)
+                teamScheduleCache[cacheKey] = CacheEntry(info, now + STANDINGS_TTL_MS)
+                Result.success(info)
+            }
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
             Result.failure(e)
+        }
+    }
+
+    suspend fun fetchLeagueLeaders(
+        league: SportLeague,
+        forceRefresh: Boolean = false
+    ): Result<List<LeagueLeaderGroup>> = withContext(Dispatchers.IO) {
+        val target = if (league == SportLeague.ALL) SportLeague.NBA else league
+        val now = System.currentTimeMillis()
+        if (!forceRefresh) {
+            leadersCache[target.id]?.takeIf { it.isFresh(now) }?.let {
+                return@withContext Result.success(it.data)
+            }
+        }
+        try {
+            val raw = api.getLeagueLeaders(target.sportPath, target.leaguePath).use { it.string() }
+            val parsed = EspnExtrasParser.parseLeagueLeaders(raw, target)
+            leadersCache[target.id] = CacheEntry(parsed, now + STANDINGS_TTL_MS)
+            Result.success(parsed)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchLeagueRankings(
+        league: SportLeague,
+        forceRefresh: Boolean = false
+    ): Result<List<TeamRankingEntry>> = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        if (!forceRefresh) {
+            rankingsCache[league.id]?.takeIf { it.isFresh(now) }?.let {
+                return@withContext Result.success(it.data)
+            }
+        }
+        try {
+            val raw = api.getLeagueRankings(league.sportPath, league.leaguePath).use { it.string() }
+            val parsed = EspnExtrasParser.parseLeagueRankings(raw)
+            rankingsCache[league.id] = CacheEntry(parsed, now + STANDINGS_TTL_MS)
+            Result.success(parsed)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun toggleSavedNews(article: NewsArticle, isCurrentlySaved: Boolean) {
+        if (isCurrentlySaved) {
+            db.savedNewsDao().deleteById(article.id)
+        } else {
+            db.savedNewsDao().upsert(
+                SavedNewsEntity(
+                    articleId = article.id,
+                    leagueId = article.league.id,
+                    headline = article.headline,
+                    description = article.description,
+                    imageUrl = article.imageUrl,
+                    articleUrl = article.articleUrl,
+                    videoUrl = article.videoUrl,
+                    publishedDisplay = article.publishedDisplay,
+                    isVideo = article.isVideo,
+                    savedAt = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+
+    suspend fun saveUserPick(match: MatchItem, teamId: String, teamAbbr: String) {
+        db.userPickDao().upsert(
+            UserPickEntity(
+                matchId = match.id,
+                leagueId = match.league.id,
+                matchTitle = "${match.awayTeam.shortName} vs ${match.homeTeam.shortName}",
+                pickedTeamId = teamId,
+                pickedTeamAbbr = teamAbbr,
+                result = "PENDING",
+                createdAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun removeUserPick(matchId: String) {
+        db.userPickDao().deleteByMatchId(matchId)
+    }
+
+    suspend fun clearUserPicks() {
+        db.userPickDao().clearAll()
+    }
+
+    suspend fun settleUserPicks(matches: List<MatchItem>) {
+        if (matches.isEmpty()) return
+        val picks = db.userPickDao().observeAll().first().filter { it.result == "PENDING" }
+        if (picks.isEmpty()) return
+        val byId = matches.associateBy { it.id }
+        for (pick in picks) {
+            val m = byId[pick.matchId] ?: continue
+            if (m.status != MatchStatus.FINAL) continue
+            val outcome = when {
+                m.homeTeam.isWinner -> if (pick.pickedTeamId == m.homeTeam.id) "WIN" else "LOSS"
+                m.awayTeam.isWinner -> if (pick.pickedTeamId == m.awayTeam.id) "WIN" else "LOSS"
+                m.homeTeam.score == m.awayTeam.score -> "DRAW"
+                m.homeTeam.score > m.awayTeam.score -> if (pick.pickedTeamId == m.homeTeam.id) "WIN" else "LOSS"
+                else -> if (pick.pickedTeamId == m.awayTeam.id) "WIN" else "LOSS"
+            }
+            db.userPickDao().upsert(
+                UserPickEntity(
+                    matchId = pick.matchId,
+                    leagueId = pick.leagueId,
+                    matchTitle = pick.matchTitle,
+                    pickedTeamId = pick.pickedTeamId,
+                    pickedTeamAbbr = pick.pickedTeamAbbr,
+                    result = outcome,
+                    createdAt = pick.createdAt
+                )
+            )
         }
     }
 
@@ -664,7 +871,12 @@ class SportsRepository(
                 languageCode = settings.languageCode,
                 themeMode = settings.themeMode,
                 hideSpoilers = settings.hideSpoilers,
-                hapticsEnabled = settings.hapticsEnabled
+                hapticsEnabled = settings.hapticsEnabled,
+                quietHoursEnabled = settings.quietHoursEnabled,
+                quietStartHour = settings.quietStartHour,
+                quietEndHour = settings.quietEndHour,
+                reminderLeadMinutes = settings.reminderLeadMinutes,
+                hideOdds = settings.hideOdds
             )
         )
     }

@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import androidx.activity.BackEventCompat
+import androidx.activity.compose.PredictiveBackHandler
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
@@ -37,10 +39,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircleFilled
 import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -66,6 +71,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -92,12 +100,15 @@ import com.example.R
 import com.example.data.model.HighlightVideo
 import com.example.data.model.NewsArticle
 import com.example.data.model.NewsTranslation
+import com.example.data.model.SavedNewsArticle
 import com.example.data.model.SportLeague
 import com.example.ui.components.LeagueFilterRow
 import com.example.ui.components.LiveVideoPlayerCard
+import com.example.ui.components.PredictiveBackGestureController
 import com.example.ui.components.ProgressiveGlassHeader
 import com.example.ui.components.SettingsActionButton
 import com.example.ui.components.leagueIcon
+import com.example.ui.components.predictiveBackSurface
 import com.example.ui.components.segmentedListItemShape
 import com.example.ui.i18n.appStrings
 import com.example.ui.i18n.localizedDisplayName
@@ -106,6 +117,9 @@ import com.example.ui.viewmodel.StandingsNewsUiState
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -124,6 +138,8 @@ fun NewsScreen(
     onTranslateFeed: (List<NewsArticle>, String) -> Unit = { _, _ -> },
     unreadAlertCount: Int = 0,
     onOpenSettings: () -> Unit = {},
+    savedNews: List<SavedNewsArticle> = emptyList(),
+    onToggleSaveArticle: (NewsArticle) -> Unit = {},
     hazeState: HazeState = rememberHazeState(),
     modifier: Modifier = Modifier
 ) {
@@ -131,6 +147,38 @@ fun NewsScreen(
     val targetLangCode = strings.language.googleTranslateCode
     var showFeedTranslations by remember { mutableStateOf(true) }
     var readerArticle by remember { mutableStateOf<NewsArticle?>(null) }
+    var searchQuery by remember { mutableStateOf("") }
+    var newsFilter by remember { mutableIntStateOf(0) } // 0=All, 1=Video, 2=Saved
+    val videoScope = rememberCoroutineScope()
+    val videoBackController = remember { PredictiveBackGestureController() }
+    var videoHeightPx by remember { mutableFloatStateOf(400f) }
+
+    PredictiveBackHandler(enabled = activeVideo != null && readerArticle == null) { progressFlow: Flow<BackEventCompat> ->
+        var initialTouchY: Float? = null
+        try {
+            progressFlow.collect { event ->
+                if (initialTouchY == null) initialTouchY = event.touchY
+                val yDelta = ((event.touchY - (initialTouchY ?: event.touchY)) /
+                    (videoHeightPx * 0.6f).coerceAtLeast(1f)).coerceIn(-1f, 1f)
+                videoBackController.update(
+                    progress = event.progress,
+                    edge = event.swipeEdge,
+                    yDeltaFraction = yDelta
+                )
+            }
+            onCloseVideo()
+            videoScope.launch {
+                videoBackController.resetImmediate()
+            }
+        } catch (e: CancellationException) {
+            videoScope.launch {
+                videoBackController.animateBackToRest()
+            }
+            throw e
+        }
+    }
+
+    val savedIds = remember(savedNews) { savedNews.map { it.articleId }.toSet() }
     val context = LocalContext.current
     val ambientPrimary = MaterialTheme.colorScheme.primary
     val ambientTertiary = MaterialTheme.colorScheme.tertiary
@@ -140,8 +188,29 @@ fun NewsScreen(
     val hasAnyTranslated = remember(state.news, translations, targetLangCode) {
         state.news.any { translations.containsKey("${it.id}:$targetLangCode") }
     }
-    val leadArticle = state.news.firstOrNull()
-    val restNews = remember(state.news) { state.news.drop(1) }
+    val displayedNews = remember(state.news, savedNews, searchQuery, newsFilter) {
+        val base = when (newsFilter) {
+            1 -> state.news.filter { it.isVideo }
+            2 -> savedNews.map { s ->
+                NewsArticle(
+                    id = s.articleId,
+                    league = SportLeague.fromId(s.leagueId),
+                    headline = s.headline,
+                    description = s.description,
+                    imageUrl = s.imageUrl,
+                    articleUrl = s.articleUrl,
+                    videoUrl = s.videoUrl,
+                    publishedDisplay = s.publishedDisplay,
+                    isVideo = s.isVideo
+                )
+            }
+            else -> state.news
+        }
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) base else base.filter { it.headline.lowercase().contains(q) || it.description.lowercase().contains(q) }
+    }
+    val leadArticle = displayedNews.firstOrNull()
+    val restNews = remember(displayedNews) { displayedNews.drop(1) }
     val listState = rememberLazyListState()
     val density = LocalDensity.current
     var headerHeightPx by remember { mutableIntStateOf(0) }
@@ -205,7 +274,7 @@ fun NewsScreen(
                         indicatorColor = MaterialTheme.colorScheme.primary
                     )
                 }
-            } else if (state.news.isEmpty() && state.videos.isEmpty()) {
+            } else if (state.news.isEmpty() && state.videos.isEmpty() && newsFilter != 2) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -261,7 +330,17 @@ fun NewsScreen(
                         item(key = "active_video_player") {
                             Column(
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+                                modifier = Modifier
+                                    .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+                                    .graphicsLayer {
+                                        if (size.height > 1f) videoHeightPx = size.height
+                                    }
+                                    .predictiveBackSurface(
+                                        controller = videoBackController,
+                                        active = true,
+                                        maxScaleReduction = 0.08f,
+                                        cornerRadius = 24.dp
+                                    )
                             ) {
                                 LiveVideoPlayerCard(
                                     streamUrl = activeVideo.streamUrl,
@@ -302,6 +381,69 @@ fun NewsScreen(
                         }
                     }
 
+                    item(key = "news_search_and_filters") {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .padding(bottom = 10.dp)
+                        ) {
+                            BorderlessSearchField(
+                                query = searchQuery,
+                                placeholder = "搜尋快訊或關鍵字...",
+                                onQueryChange = { searchQuery = it },
+                                testTag = "news_search_input",
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            val filters = listOf(
+                                "全部",
+                                "影音",
+                                if (savedNews.isNotEmpty()) "已收藏 (${savedNews.size})" else "已收藏"
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                filters.forEachIndexed { idx, label ->
+                                    val active = newsFilter == idx
+                                    Surface(
+                                        onClick = { newsFilter = idx },
+                                        shape = CircleShape,
+                                        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        modifier = Modifier.minimumInteractiveComponentSize().testTag("news_filter_$idx")
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (displayedNews.isEmpty()) {
+                        item(key = "news_empty_filtered") {
+                            Surface(
+                                shape = RoundedCornerShape(24.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp)
+                            ) {
+                                Text(
+                                    text = when {
+                                        newsFilter == 2 -> "尚未收藏任何快訊，點擊文章右上角的書籤即可離線保存"
+                                        newsFilter == 1 -> "此聯盟目前沒有影音快訊"
+                                        else -> "找不到符合「$searchQuery」的新聞"
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 28.dp)
+                                )
+                            }
+                        }
+                    }
+
                     // 1. Lead Cover Story comes FIRST for strong editorial magazine hierarchy
                     if (leadArticle != null) {
                         item(key = "lead_${leadArticle.id}") {
@@ -309,14 +451,18 @@ fun NewsScreen(
                             NewsLeadHeroCard(
                                 article = leadArticle,
                                 translation = leadTrans,
+                                isSaved = leadArticle.id in savedIds,
+                                onToggleSave = { onToggleSaveArticle(leadArticle) },
                                 onClick = { readerArticle = leadArticle },
-                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)
+                                modifier = Modifier
+                                    .padding(start = 16.dp, end = 16.dp, bottom = 14.dp)
+                                    .animateItem()
                             )
                         }
                     }
 
                     // 2. Horizontal Highlight Videos carousel with edge-to-edge scrolling & snap
-                    if (playableVideos.isNotEmpty()) {
+                    if (playableVideos.isNotEmpty() && newsFilter != 2) {
                         item(key = "highlights_row_header") {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -380,7 +526,7 @@ fun NewsScreen(
                                     .padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 6.dp)
                             ) {
                                 Text(
-                                    text = strings.navNews,
+                                    text = if (newsFilter == 2) "已收藏快訊" else strings.navNews,
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onBackground,
                                     fontWeight = FontWeight.Bold
@@ -399,6 +545,8 @@ fun NewsScreen(
                         NewsCompactRowCard(
                             article = article,
                             translation = rowTrans,
+                            isSaved = article.id in savedIds,
+                            onToggleSave = { onToggleSaveArticle(article) },
                             onClick = { readerArticle = article },
                             shape = segmentedListItemShape(idx, restNews.size),
                             modifier = Modifier
@@ -618,47 +766,67 @@ fun NewsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = FontWeight.Medium
                     )
-                    FilledTonalButton(
-                        onClick = {
-                            when {
-                                isTranslating -> Unit
-                                translation == null -> {
-                                    showTranslationInReader = true
-                                    onTranslateArticle(article, targetLangCode)
-                                }
-                                else -> showTranslationInReader = !showTranslationInReader
-                            }
-                        },
-                        shapes = ButtonDefaults.shapes(),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("reader_google_translate_button")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        if (isTranslating) {
-                            CircularProgressIndicator(
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(15.dp)
-                            )
-                        } else {
+                        val isSaved = article.id in savedIds
+                        FilledTonalIconButton(
+                            onClick = { onToggleSaveArticle(article) },
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = if (isSaved) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = if (isSaved) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                            ),
+                            modifier = Modifier.testTag("reader_bookmark_button")
+                        ) {
                             Icon(
-                                imageVector = Icons.Rounded.Translate,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
+                                imageVector = if (isSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                                contentDescription = if (isSaved) "取消收藏" else "收藏文章",
+                                modifier = Modifier.size(20.dp)
                             )
                         }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = when {
-                                isTranslating -> strings.translatingViaGoogle
-                                showingTranslated -> strings.showOriginalText
-                                translation != null -> strings.showTranslatedText
-                                else -> strings.translateViaGoogle
+                        FilledTonalButton(
+                            onClick = {
+                                when {
+                                    isTranslating -> Unit
+                                    translation == null -> {
+                                        showTranslationInReader = true
+                                        onTranslateArticle(article, targetLangCode)
+                                    }
+                                    else -> showTranslationInReader = !showTranslationInReader
+                                }
                             },
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
-                        )
+                            shapes = ButtonDefaults.shapes(),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("reader_google_translate_button")
+                        ) {
+                            if (isTranslating) {
+                                CircularProgressIndicator(
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Translate,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = when {
+                                    isTranslating -> strings.translatingViaGoogle
+                                    showingTranslated -> strings.showOriginalText
+                                    translation != null -> strings.showTranslatedText
+                                    else -> strings.translateViaGoogle
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
 
@@ -879,6 +1047,8 @@ private fun HighlightClipCard(
 private fun NewsLeadHeroCard(
     article: NewsArticle,
     translation: NewsTranslation? = null,
+    isSaved: Boolean = false,
+    onToggleSave: () -> Unit = {},
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -941,6 +1111,24 @@ private fun NewsLeadHeroCard(
                         )
                     )
             )
+            Surface(
+                onClick = onToggleSave,
+                shape = CircleShape,
+                color = if (isSaved) MaterialTheme.colorScheme.primary else Color(0x99090D16),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(12.dp)
+                    .minimumInteractiveComponentSize()
+            ) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(9.dp)) {
+                    Icon(
+                        imageVector = if (isSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                        contentDescription = if (isSaved) "取消收藏" else "收藏文章",
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
             if (article.isVideo) {
                 Surface(
                     shape = CircleShape,
@@ -1021,6 +1209,8 @@ private fun NewsLeadHeroCard(
 private fun NewsCompactRowCard(
     article: NewsArticle,
     translation: NewsTranslation? = null,
+    isSaved: Boolean = false,
+    onToggleSave: () -> Unit = {},
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     shape: Shape = MaterialTheme.shapes.medium
@@ -1061,7 +1251,8 @@ private fun NewsCompactRowCard(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                     if (translation != null) {
                         Icon(
@@ -1070,6 +1261,21 @@ private fun NewsCompactRowCard(
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(13.dp)
                         )
+                    }
+                    Surface(
+                        onClick = onToggleSave,
+                        shape = CircleShape,
+                        color = Color.Transparent,
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(4.dp)) {
+                            Icon(
+                                imageVector = if (isSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                                contentDescription = if (isSaved) "取消收藏" else "收藏文章",
+                                tint = if (isSaved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 }
                 Text(

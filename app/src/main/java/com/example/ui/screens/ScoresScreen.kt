@@ -1,7 +1,10 @@
 package com.example.ui.screens
 
+import androidx.activity.BackEventCompat
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -127,6 +130,7 @@ import com.example.data.model.SportLeague
 import com.example.ui.components.FeaturedLiveHeroCard
 import com.example.ui.components.LeagueFilterRow
 import com.example.ui.components.MatchScoreCard
+import com.example.ui.components.PredictiveBackDecelerateEasing
 import com.example.ui.components.ProgressiveGlassHeader
 import com.example.ui.components.PulsingLiveDot
 import com.example.ui.components.SettingsActionButton
@@ -140,6 +144,8 @@ import com.example.ui.viewmodel.ScoreboardUiState
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
 private data class HomeMatchStats(
@@ -173,13 +179,38 @@ fun ScoresScreen(
     onSelectStatusFilter: (MatchStatus?) -> Unit = {},
     onTogglePinLeague: (SportLeague) -> Unit = {},
     hideSpoilers: Boolean = false,
+    hideOdds: Boolean = false,
     hazeState: HazeState = rememberHazeState(),
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
+    val focusManager = LocalFocusManager.current
+    val searchBackScope = rememberCoroutineScope()
+    val searchBackProgress = remember { Animatable(0f) }
+    val searchMotionScheme = MaterialTheme.motionScheme
     val strings = appStrings
     var searchExpanded by remember { mutableStateOf(false) }
     var showSportsSheet by remember { mutableStateOf(false) }
+
+    PredictiveBackHandler(enabled = searchExpanded && !showSportsSheet) { progressFlow: Flow<BackEventCompat> ->
+        try {
+            progressFlow.collect { event ->
+                searchBackProgress.snapTo(event.progress.coerceIn(0f, 1f))
+            }
+            searchExpanded = false
+            onSearchChange("")
+            focusManager.clearFocus()
+            searchBackScope.launch {
+                searchBackProgress.snapTo(0f)
+            }
+        } catch (e: CancellationException) {
+            searchBackScope.launch {
+                searchBackProgress.animateTo(0f, searchMotionScheme.fastSpatialSpec())
+            }
+            throw e
+        }
+    }
+
     val followedIds = remember(followedMatches) { followedMatches.map { it.matchId }.toSet() }
     val pinnedSet = remember(pinnedLeagueIds) { pinnedLeagueIds.toSet() }
     val favTeamKeys = remember(favoriteTeams) { favoriteTeams.map { it.teamKey }.toSet() }
@@ -539,7 +570,10 @@ fun ScoresScreen(
                                 shape = segmentedListItemShape(idx, liveList.size),
                                 favoriteTeamKeys = favTeamKeys,
                                 hideSpoilers = hideSpoilers,
-                                modifier = Modifier.padding(horizontal = 16.dp)
+                                hideOdds = hideOdds,
+                                modifier = Modifier
+                                    .padding(horizontal = 16.dp)
+                                    .animateItem()
                             )
                         }
                     }
@@ -563,7 +597,10 @@ fun ScoresScreen(
                                 shape = segmentedListItemShape(idx, upcomingList.size),
                                 favoriteTeamKeys = favTeamKeys,
                                 hideSpoilers = hideSpoilers,
-                                modifier = Modifier.padding(horizontal = 16.dp)
+                                hideOdds = hideOdds,
+                                modifier = Modifier
+                                    .padding(horizontal = 16.dp)
+                                    .animateItem()
                             )
                         }
                     }
@@ -587,7 +624,10 @@ fun ScoresScreen(
                                 shape = segmentedListItemShape(idx, finalList.size),
                                 favoriteTeamKeys = favTeamKeys,
                                 hideSpoilers = hideSpoilers,
-                                modifier = Modifier.padding(horizontal = 16.dp)
+                                hideOdds = hideOdds,
+                                modifier = Modifier
+                                    .padding(horizontal = 16.dp)
+                                    .animateItem()
                             )
                         }
                     }
@@ -724,7 +764,6 @@ fun ScoresScreen(
                 exit = shrinkVertically() + fadeOut()
             ) {
                 val focusRequester = remember { FocusRequester() }
-                val focusManager = LocalFocusManager.current
                 LaunchedEffect(Unit) {
                     focusRequester.requestFocus()
                 }
@@ -755,6 +794,16 @@ fun ScoresScreen(
                         .widthIn(max = 760.dp)
                         .align(Alignment.CenterHorizontally)
                         .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .graphicsLayer {
+                            val raw = searchBackProgress.value
+                            if (raw > 0.001f) {
+                                val p = PredictiveBackDecelerateEasing.transform(raw.coerceIn(0f, 1f))
+                                val scale = 1f - (p * 0.08f)
+                                scaleX = scale
+                                scaleY = scale
+                                alpha = 1f - (p * 0.55f)
+                            }
+                        }
                         .focusRequester(focusRequester)
                         .testTag("scores_search_input")
                 )

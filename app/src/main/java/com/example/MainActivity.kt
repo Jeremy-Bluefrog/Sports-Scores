@@ -5,8 +5,9 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import android.util.Log
 import android.view.WindowManager
+import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -14,13 +15,24 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.SeekableTransitionState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.rememberTransition
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -66,10 +78,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -90,6 +104,9 @@ import com.example.notifications.LiveNotificationHelper
 import com.example.ui.components.BottomProgressiveScrim
 import com.example.ui.components.LocalAnimatedVisibilityScope
 import com.example.ui.components.LocalSharedTransitionScope
+import com.example.ui.components.PredictiveBackDecelerateEasing
+import com.example.ui.components.PredictiveBackGestureController
+import com.example.ui.components.predictiveBackSurface
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.AppStrings
 import com.example.ui.i18n.LocalAppStrings
@@ -100,10 +117,13 @@ import com.example.ui.screens.MatchDetailScreen
 import com.example.ui.screens.NewsScreen
 import com.example.ui.screens.ScoresScreen
 import com.example.ui.screens.StandingsNewsScreen
+import com.example.ui.screens.UnifiedTeamScheduleSheet
 import com.example.ui.theme.PulseSportTheme
 import com.example.ui.viewmodel.PulseSportViewModel
 import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 
 private object NoOpHapticFeedback : HapticFeedback {
@@ -238,7 +258,9 @@ private fun PulseSportAppRoot(
     }
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val permissionGranted by viewModel.notificationPermissionGranted.collectAsStateWithLifecycle()
+    val pinnedLiveMatchIds by viewModel.pinnedLiveMatchIds.collectAsStateWithLifecycle()
     val activeVideo by viewModel.activeVideo.collectAsStateWithLifecycle()
+    val savedNews by viewModel.savedNews.collectAsStateWithLifecycle()
 
     var currentTab by rememberSaveable { mutableStateOf(MainTab.SCORES) }
     val haptic = LocalHapticFeedback.current
@@ -255,9 +277,62 @@ private fun PulseSportAppRoot(
     }
 
     val snackbarHostState = remember { SnackbarHostState() }
+    val rootScope = rememberCoroutineScope()
 
-    BackHandler(enabled = openMatchId == null && !showSettings && currentTab != MainTab.SCORES) {
-        currentTab = MainTab.SCORES
+    val rootKey = when {
+        openMatchId != null -> "detail:$openMatchId"
+        showSettings -> "settings"
+        else -> "tabs"
+    }
+    val backTargetRootKey = when {
+        openMatchId != null && showSettings -> "settings"
+        openMatchId != null || showSettings -> "tabs"
+        else -> null
+    }
+    val rootTransitionState = remember { SeekableTransitionState(rootKey) }
+    val rootTransition = rememberTransition(rootTransitionState, label = "root_navigation")
+    val rootBackController = remember { PredictiveBackGestureController() }
+    var isRootGestureInProgress by remember { mutableStateOf(false) }
+    var predictiveRootSurfaceKey by remember { mutableStateOf<String?>(null) }
+
+    val tabTransitionState = remember { SeekableTransitionState(currentTab) }
+    val tabTransition = rememberTransition(tabTransitionState, label = "tab_switch")
+    val tabBackController = remember { PredictiveBackGestureController() }
+    var isTabGestureInProgress by remember { mutableStateOf(false) }
+    var predictiveTabSurfaceKey by remember { mutableStateOf<MainTab?>(null) }
+
+    LaunchedEffect(rootKey) {
+        if (rootTransitionState.currentState != rootKey || rootTransitionState.targetState != rootKey) {
+            rootTransitionState.animateTo(rootKey)
+        }
+        if (!isRootGestureInProgress) {
+            rootBackController.resetImmediate()
+            predictiveRootSurfaceKey = null
+        }
+    }
+
+    LaunchedEffect(rootTransition.isRunning, isRootGestureInProgress) {
+        if (!rootTransition.isRunning && !isRootGestureInProgress) {
+            rootBackController.resetImmediate()
+            predictiveRootSurfaceKey = null
+        }
+    }
+
+    LaunchedEffect(currentTab) {
+        if (tabTransitionState.currentState != currentTab || tabTransitionState.targetState != currentTab) {
+            tabTransitionState.animateTo(currentTab)
+        }
+        if (!isTabGestureInProgress) {
+            tabBackController.resetImmediate()
+            predictiveTabSurfaceKey = null
+        }
+    }
+
+    LaunchedEffect(tabTransition.isRunning, isTabGestureInProgress) {
+        if (!tabTransition.isRunning && !isTabGestureInProgress) {
+            tabBackController.resetImmediate()
+            predictiveTabSurfaceKey = null
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -290,7 +365,7 @@ private fun PulseSportAppRoot(
     }
 
     val openSettings: () -> Unit = remember { { showSettings = true } }
-    val showTopLevelChrome = openMatchId == null && !showSettings
+    val showTopLevelChrome = rootKey == "tabs"
 
     BoxWithConstraints(
         modifier = Modifier
@@ -298,6 +373,92 @@ private fun PulseSportAppRoot(
             .background(MaterialTheme.colorScheme.background)
     ) {
         val isExpanded = maxWidth >= 700.dp
+        val viewportHeightPx = with(LocalDensity.current) { maxHeight.toPx().coerceAtLeast(1f) }
+
+        PredictiveBackHandler(
+            enabled = rootKey == "tabs" && currentTab != MainTab.SCORES && activeVideo == null
+        ) { progressFlow ->
+            val originTab = currentTab
+            isTabGestureInProgress = true
+            predictiveTabSurfaceKey = originTab
+            var initialTouchY: Float? = null
+            try {
+                progressFlow.collect { event ->
+                    if (initialTouchY == null) initialTouchY = event.touchY
+                    val raw = event.progress.coerceIn(0f, 1f)
+                    val eased = PredictiveBackDecelerateEasing.transform(raw)
+                    val yDelta = ((event.touchY - (initialTouchY ?: event.touchY)) /
+                        (viewportHeightPx * 0.45f)).coerceIn(-1f, 1f)
+                    tabBackController.update(
+                        progress = raw,
+                        edge = event.swipeEdge,
+                        yDeltaFraction = yDelta
+                    )
+                    tabTransitionState.seekTo(
+                        fraction = (eased * 0.72f).coerceIn(0f, 0.99f),
+                        targetState = MainTab.SCORES
+                    )
+                }
+                isTabGestureInProgress = false
+                currentTab = MainTab.SCORES
+                rootScope.launch {
+                    tabBackController.animateOutToComplete()
+                }
+            } catch (e: CancellationException) {
+                isTabGestureInProgress = false
+                rootScope.launch {
+                    tabBackController.animateBackToRest()
+                }
+                rootScope.launch {
+                    tabTransitionState.animateTo(originTab)
+                }
+                throw e
+            }
+        }
+
+        PredictiveBackHandler(enabled = backTargetRootKey != null) { progressFlow ->
+            val originKey = rootKey
+            val targetKey = backTargetRootKey ?: return@PredictiveBackHandler
+            isRootGestureInProgress = true
+            predictiveRootSurfaceKey = originKey
+            var initialTouchY: Float? = null
+            try {
+                progressFlow.collect { event ->
+                    if (initialTouchY == null) initialTouchY = event.touchY
+                    val raw = event.progress.coerceIn(0f, 1f)
+                    val eased = PredictiveBackDecelerateEasing.transform(raw)
+                    val yDelta = ((event.touchY - (initialTouchY ?: event.touchY)) /
+                        (viewportHeightPx * 0.45f)).coerceIn(-1f, 1f)
+                    rootBackController.update(
+                        progress = raw,
+                        edge = event.swipeEdge,
+                        yDeltaFraction = yDelta
+                    )
+                    rootTransitionState.seekTo(
+                        fraction = (eased * 0.72f).coerceIn(0f, 0.99f),
+                        targetState = targetKey
+                    )
+                }
+                isRootGestureInProgress = false
+                if (openMatchId != null) {
+                    openMatchId = null
+                } else if (showSettings) {
+                    showSettings = false
+                }
+                rootScope.launch {
+                    rootBackController.animateOutToComplete()
+                }
+            } catch (e: CancellationException) {
+                isRootGestureInProgress = false
+                rootScope.launch {
+                    rootBackController.animateBackToRest()
+                }
+                rootScope.launch {
+                    rootTransitionState.animateTo(originKey)
+                }
+                throw e
+            }
+        }
 
         Scaffold(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -320,39 +481,45 @@ private fun PulseSportAppRoot(
             }
         ) { _ ->
             Row(modifier = Modifier.fillMaxSize()) {
-                if (isExpanded && showTopLevelChrome) {
-                    NavigationRail(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .statusBarsPadding()
-                            .navigationBarsPadding()
-                    ) {
-                        Spacer(modifier = Modifier.height(16.dp))
-                        MainTab.entries.forEach { tab ->
-                            val selected = tab == currentTab
-                            val tabLabel = tab.label(strings)
-                            NavigationRailItem(
-                                selected = selected,
-                                onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); currentTab = tab },
-                                icon = {
-                                    TabIconWithBadge(
-                                        tab = tab,
-                                        selected = selected,
-                                        label = tabLabel,
-                                        hasLiveDot = tab == MainTab.SCORES && liveMatchesCount > 0,
-                                        tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        dotRingColor = MaterialTheme.colorScheme.surfaceContainerLow
-                                    )
-                                },
-                                label = { Text(tabLabel) }
-                            )
+                AnimatedVisibility(
+                    visible = isExpanded && rootTransition.targetState == "tabs",
+                    enter = expandHorizontally(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(),
+                    exit = shrinkHorizontally(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeOut()
+                ) {
+                    Row(modifier = Modifier.fillMaxHeight()) {
+                        NavigationRail(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .statusBarsPadding()
+                                .navigationBarsPadding()
+                        ) {
+                            Spacer(modifier = Modifier.height(16.dp))
+                            MainTab.entries.forEach { tab ->
+                                val selected = tab == currentTab
+                                val tabLabel = tab.label(strings)
+                                NavigationRailItem(
+                                    selected = selected,
+                                    onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); currentTab = tab },
+                                    icon = {
+                                        TabIconWithBadge(
+                                            tab = tab,
+                                            selected = selected,
+                                            label = tabLabel,
+                                            hasLiveDot = tab == MainTab.SCORES && liveMatchesCount > 0,
+                                            tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            dotRingColor = MaterialTheme.colorScheme.surfaceContainerLow
+                                        )
+                                    },
+                                    label = { Text(tabLabel) }
+                                )
+                            }
                         }
+                        VerticalDivider(
+                            thickness = 0.75.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                        )
                     }
-                    VerticalDivider(
-                        thickness = 0.75.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-                    )
                 }
 
                 Box(
@@ -361,21 +528,59 @@ private fun PulseSportAppRoot(
                         .fillMaxSize()
                 ) {
                     val motionScheme = MaterialTheme.motionScheme
-                    val rootKey = when {
-                        openMatchId != null -> "detail:$openMatchId"
-                        showSettings -> "settings"
-                        else -> "tabs"
-                    }
                     SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
                         CompositionLocalProvider(LocalSharedTransitionScope provides this) {
-                            AnimatedContent(
-                                targetState = rootKey,
+                            rootTransition.AnimatedContent(
                                 transitionSpec = {
-                                    fadeIn(androidx.compose.animation.core.tween(120))
-                                        .togetherWith(fadeOut(androidx.compose.animation.core.tween(90)))
-                                },
-                                label = "root_navigation"
+                                    val toSettings = targetState == "settings"
+                                    val fromSettings = initialState == "settings"
+                                    val toDetail = targetState.startsWith("detail:")
+                                    val predictiveActive = predictiveRootSurfaceKey == initialState
+                                    val transform = when {
+                                        toSettings -> {
+                                            (slideInHorizontally(motionScheme.defaultSpatialSpec()) { it / 6 } +
+                                                fadeIn(motionScheme.defaultEffectsSpec()))
+                                                .togetherWith(
+                                                    slideOutHorizontally(motionScheme.fastSpatialSpec()) { -it / 10 } +
+                                                        fadeOut(motionScheme.fastEffectsSpec())
+                                                )
+                                        }
+                                        fromSettings -> {
+                                            (slideInHorizontally(motionScheme.defaultSpatialSpec()) { -it / 10 } +
+                                                fadeIn(motionScheme.defaultEffectsSpec()))
+                                                .togetherWith(
+                                                    if (predictiveActive) {
+                                                        fadeOut(motionScheme.fastEffectsSpec())
+                                                    } else {
+                                                        slideOutHorizontally(motionScheme.fastSpatialSpec()) { it / 6 } +
+                                                            fadeOut(motionScheme.fastEffectsSpec())
+                                                    }
+                                                )
+                                        }
+                                        toDetail -> {
+                                            (fadeIn(motionScheme.defaultEffectsSpec()) +
+                                                scaleIn(motionScheme.defaultSpatialSpec(), initialScale = 0.96f))
+                                                .togetherWith(fadeOut(motionScheme.fastEffectsSpec()))
+                                        }
+                                        else -> {
+                                            (fadeIn(motionScheme.defaultEffectsSpec()) +
+                                                scaleIn(motionScheme.defaultSpatialSpec(), initialScale = 0.96f))
+                                                .togetherWith(
+                                                    if (predictiveActive) {
+                                                        fadeOut(motionScheme.fastEffectsSpec())
+                                                    } else {
+                                                        fadeOut(motionScheme.fastEffectsSpec()) +
+                                                            scaleOut(motionScheme.fastSpatialSpec(), targetScale = 0.96f)
+                                                    }
+                                                )
+                                        }
+                                    }
+                                    transform.using(SizeTransform(clip = false)).apply {
+                                        targetContentZIndex = if (toDetail || toSettings) 1f else 0f
+                                    }
+                                }
                             ) { key ->
+                                val isPredictiveExitingSurface = key == predictiveRootSurfaceKey
                                 CompositionLocalProvider(LocalAnimatedVisibilityScope provides this@AnimatedContent) {
                                     when {
                                         key.startsWith("detail:") -> {
@@ -388,7 +593,22 @@ private fun PulseSportAppRoot(
                                                 onToggleFollow = viewModel::toggleFollowMatch,
                                                 favoriteTeamKeys = favTeamKeys,
                                                 onToggleFavoriteTeam = viewModel::toggleFavoriteTeam,
-                                                modifier = Modifier.fillMaxSize()
+                                                reminderLeadMinutes = settings.reminderLeadMinutes,
+                                                hideOdds = settings.hideOdds,
+                                                isPinnedLive = matchId in pinnedLiveMatchIds,
+                                                onTogglePinLive = { match ->
+                                                    viewModel.togglePinLiveActivity(
+                                                        match = match,
+                                                        latestPlay = detailState.detail?.plays?.firstOrNull()?.text
+                                                    )
+                                                },
+                                                enableInternalPredictiveBack = false,
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .predictiveBackSurface(
+                                                        controller = rootBackController,
+                                                        active = isPredictiveExitingSurface
+                                                    )
                                             )
                                         }
 
@@ -414,20 +634,37 @@ private fun PulseSportAppRoot(
                                                 favoriteTeams = favoriteTeams,
                                                 onUnpinLeague = viewModel::togglePinLeague,
                                                 onRemoveFavoriteTeam = viewModel::removeFavoriteTeam,
-                                                onResetSettings = viewModel::resetSettings
+                                                onResetSettings = viewModel::resetSettings,
+                                                onOpenFavoriteTeam = viewModel::openFavoriteTeamSchedule,
+                                                enableInternalPredictiveBack = false,
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .predictiveBackSurface(
+                                                        controller = rootBackController,
+                                                        active = isPredictiveExitingSurface
+                                                    )
                                             )
                                         }
 
                                         else -> {
-                                            AnimatedContent(
-                                                targetState = currentTab,
+                                            tabTransition.AnimatedContent(
                                                 transitionSpec = {
-                                                    fadeIn(motionScheme.defaultEffectsSpec()).togetherWith(
+                                                    val returningToScores = targetState == MainTab.SCORES && initialState != MainTab.SCORES
+                                                    val transform = fadeIn(motionScheme.defaultEffectsSpec()).togetherWith(
                                                         fadeOut(motionScheme.fastEffectsSpec())
                                                     )
-                                                },
-                                                label = "tab_switch"
+                                                    transform.apply {
+                                                        targetContentZIndex = if (returningToScores) 0f else 1f
+                                                    }
+                                                }
                                             ) { tab ->
+                                                val tabModifier = Modifier
+                                                    .fillMaxSize()
+                                                    .predictiveBackSurface(
+                                                        controller = tabBackController,
+                                                        active = tab == predictiveTabSurfaceKey,
+                                                        maxScaleReduction = 0.08f
+                                                    )
                                                 when (tab) {
                                                     MainTab.SCORES -> ScoresScreen(
                                                         state = scoreboardState,
@@ -450,7 +687,9 @@ private fun PulseSportAppRoot(
                                                         onSelectStatusFilter = viewModel::selectStatusFilter,
                                                         onTogglePinLeague = viewModel::togglePinLeague,
                                                         hideSpoilers = settings.hideSpoilers,
-                                                        hazeState = scoresHazeState
+                                                        hideOdds = settings.hideOdds,
+                                                        hazeState = scoresHazeState,
+                                                        modifier = tabModifier
                                                     )
 
                                                     MainTab.STANDINGS -> StandingsNewsScreen(
@@ -466,7 +705,12 @@ private fun PulseSportAppRoot(
                                                         onCloseTeamSchedule = viewModel::closeTeamSchedule,
                                                         onToggleFavoriteTeam = viewModel::toggleFavoriteTeam,
                                                         onOpenMatch = openMatch,
-                                                        hazeState = standingsHazeState
+                                                        hazeState = standingsHazeState,
+                                                        onLoadLeaders = viewModel::loadLeagueLeaders,
+                                                        onLoadRankings = viewModel::loadLeagueRankings,
+                                                        reminderLeadMinutes = settings.reminderLeadMinutes,
+                                                        renderTeamSheet = false,
+                                                        modifier = tabModifier
                                                     )
 
                                                     MainTab.NEWS -> NewsScreen(
@@ -495,7 +739,10 @@ private fun PulseSportAppRoot(
                                                         },
                                                         unreadAlertCount = unreadCount,
                                                         onOpenSettings = openSettings,
-                                                        hazeState = newsHazeState
+                                                        hazeState = newsHazeState,
+                                                        savedNews = savedNews,
+                                                        onToggleSaveArticle = viewModel::toggleSavedNews,
+                                                        modifier = tabModifier
                                                     )
                                                 }
                                             }
@@ -506,24 +753,45 @@ private fun PulseSportAppRoot(
                         }
                     }
 
-                    if (!isExpanded && showTopLevelChrome) {
-                        BottomProgressiveScrim(
-                            hazeState = activeTabHazeState,
-                            extraHeight = 112.dp
-                        )
-                        ExpressiveFloatingNavBar(
-                            currentTab = currentTab,
-                            liveMatchesCount = liveMatchesCount,
-                            onSelect = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); currentTab = it },
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .navigationBarsPadding()
-                                .padding(horizontal = 16.dp, vertical = 10.dp)
-                        )
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = !isExpanded && rootTransition.targetState == "tabs",
+                        enter = fadeIn(motionScheme.defaultEffectsSpec()) +
+                            slideInVertically(motionScheme.defaultSpatialSpec()) { it / 2 },
+                        exit = fadeOut(motionScheme.fastEffectsSpec()) +
+                            slideOutVertically(motionScheme.fastSpatialSpec()) { it / 2 },
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            BottomProgressiveScrim(
+                                hazeState = activeTabHazeState,
+                                extraHeight = 112.dp
+                            )
+                            ExpressiveFloatingNavBar(
+                                currentTab = currentTab,
+                                liveMatchesCount = liveMatchesCount,
+                                onSelect = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); currentTab = it },
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .navigationBarsPadding()
+                                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                            )
+                        }
                     }
                 }
             }
         }
+
+        UnifiedTeamScheduleSheet(
+            teamScheduleState = teamScheduleState,
+            favoriteTeamKeys = favTeamKeys,
+            reminderLeadMinutes = settings.reminderLeadMinutes,
+            onCloseTeamSchedule = viewModel::closeTeamSchedule,
+            onToggleFavoriteTeam = viewModel::toggleFavoriteTeam,
+            onOpenMatch = { id ->
+                viewModel.closeTeamSchedule()
+                openMatch(id)
+            }
+        )
     }
 }
 
@@ -575,11 +843,21 @@ private fun ExpressiveFloatingNavBar(
                     label = "nav_icon_tint"
                 )
                 val interactionSource = remember { MutableInteractionSource() }
+                val isPressed by interactionSource.collectIsPressedAsState()
+                val pillScale by animateFloatAsState(
+                    targetValue = if (isPressed) 0.94f else 1f,
+                    animationSpec = motionScheme.fastSpatialSpec(),
+                    label = "nav_pill_scale"
+                )
 
                 Box(
                     modifier = Modifier
                         .height(54.dp)
                         .widthIn(min = 54.dp)
+                        .graphicsLayer {
+                            scaleX = pillScale
+                            scaleY = pillScale
+                        }
                         .clip(CircleShape)
                         .background(pillColor)
                         .selectable(
@@ -605,7 +883,11 @@ private fun ExpressiveFloatingNavBar(
                             tint = iconTint,
                             dotRingColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh
                         )
-                        AnimatedVisibility(visible = selected) {
+                        AnimatedVisibility(
+                            visible = selected,
+                            enter = expandHorizontally(motionScheme.fastSpatialSpec()) + fadeIn(motionScheme.fastEffectsSpec()),
+                            exit = shrinkHorizontally(motionScheme.fastSpatialSpec()) + fadeOut(motionScheme.fastEffectsSpec())
+                        ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
