@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">极速赛事</string>
+    <string name="app_name">Sports Scores</string>
     <string name="nav_scores">比分</string>
     <string name="nav_standings">战绩</string>
     <string name="nav_news">快讯</string>

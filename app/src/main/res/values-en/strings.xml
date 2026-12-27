@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">PulseSport</string>
+    <string name="app_name">Sports Scores</string>
     <string name="nav_scores">Scores</string>
     <string name="nav_standings">Standings</string>
     <string name="nav_news">News</string>

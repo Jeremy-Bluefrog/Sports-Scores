@@ -35,6 +35,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -759,22 +761,14 @@ private fun DateSwitcherStrip(
     val strings = appStrings
     var showDatePicker by remember { mutableStateOf(false) }
 
-    val presets = remember(strings) {
-        listOf(
-            -1 to strings.yesterday,
-            0 to strings.today,
-            1 to strings.tomorrow
-        )
-    }
-    val isCustomDate = selectedOffset !in -1..1
-    val customDateLabel = remember(selectedOffset, isCustomDate) {
-        if (!isCustomDate) {
-            ""
-        } else {
-            val cal = java.util.Calendar.getInstance().apply {
-                add(java.util.Calendar.DAY_OF_YEAR, selectedOffset)
-            }
-            java.text.SimpleDateFormat("M/d", java.util.Locale.getDefault()).format(cal.time)
+    val offsets = remember { (-7..7).toList() }
+    val listState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
+
+    LaunchedEffect(selectedOffset) {
+        val index = offsets.indexOf(selectedOffset)
+        if (index >= 0) {
+            listState.animateScrollToItem(index.coerceAtLeast(0))
         }
     }
 
@@ -785,107 +779,81 @@ private fun DateSwitcherStrip(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Box(
-            modifier = Modifier.weight(1f),
-            contentAlignment = Alignment.Center
+        LazyRow(
+            state = listState,
+            modifier = Modifier
+                .weight(1f)
+                .height(48.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainer),
+            contentPadding = PaddingValues(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(40.dp),
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainer
-            ) {}
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 3.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                presets.forEach { (offset, label) ->
-                    val selected = selectedOffset == offset
-                    val bgColor by animateColorAsState(
-                        targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-                        label = "date_tab_bg"
-                    )
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .clip(CircleShape)
-                            .clickable(role = Role.Tab) {
-                                if (selectedOffset != offset) onSelect(offset)
-                            }
-                            .testTag("date_pill_$offset"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(34.dp)
-                                .clip(CircleShape)
-                                .background(bgColor),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+            items(offsets, key = { it }) { offset ->
+                val selected = selectedOffset == offset
+                val label = when (offset) {
+                    -1 -> strings.yesterday
+                    0 -> strings.today
+                    1 -> strings.tomorrow
+                    else -> {
+                        val cal = java.util.Calendar.getInstance().apply {
+                            add(java.util.Calendar.DAY_OF_YEAR, offset)
                         }
+                        java.text.SimpleDateFormat("M/d", java.util.Locale.getDefault()).format(cal.time)
                     }
+                }
+                val bgColor by animateColorAsState(
+                    targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                    label = "date_chip_bg"
+                )
+                Box(
+                    modifier = Modifier
+                        .height(36.dp)
+                        .clip(CircleShape)
+                        .background(bgColor)
+                        .clickable(role = Role.Tab) {
+                            if (selectedOffset != offset) {
+                                onSelect(offset)
+                                coroutineScope.launch {
+                                    val idx = offsets.indexOf(offset)
+                                    if (idx >= 0) listState.animateScrollToItem(idx)
+                                }
+                            }
+                        }
+                        .padding(horizontal = 14.dp)
+                        .testTag("date_pill_$offset"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1
+                    )
                 }
             }
         }
 
-        if (isCustomDate) {
-            FilterChip(
-                selected = true,
-                onClick = { showDatePicker = true },
-                shape = CircleShape,
-                border = null,
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Rounded.CalendarMonth,
-                        contentDescription = strings.pickAnyDate,
-                        modifier = Modifier.size(16.dp)
-                    )
-                },
-                label = {
-                    Text(
-                        text = customDateLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
-                    )
-                },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
-                ),
-                modifier = Modifier.testTag("date_picker_open_button")
+        IconButton(
+            onClick = { showDatePicker = true },
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .testTag("date_picker_open_button")
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.CalendarMonth,
+                contentDescription = strings.pickAnyDate,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
             )
-        } else {
-            IconButton(
-                onClick = { showDatePicker = true },
-                modifier = Modifier.testTag("date_picker_open_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.CalendarMonth,
-                    contentDescription = strings.pickAnyDate,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
         }
     }
 

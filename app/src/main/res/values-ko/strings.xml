@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">PulseSport</string>
+    <string name="app_name">Sports Scores</string>
     <string name="nav_scores">스코어</string>
     <string name="nav_standings">순위</string>
     <string name="nav_news">뉴스</string>
