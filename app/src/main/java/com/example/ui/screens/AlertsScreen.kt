@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import android.Manifest
-import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -91,11 +90,13 @@ import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -115,7 +116,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.BuildConfig
+import coil.imageLoader
 import com.example.R
 import com.example.data.model.AlertSettings
 import com.example.data.model.AlertType
@@ -133,6 +134,9 @@ import com.example.ui.i18n.appStrings
 import com.example.ui.i18n.localizedShortName
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Locale
 
@@ -188,23 +192,21 @@ fun AlertsScreen(
 
     var showLanguageSheet by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
+    var isClearingCache by remember { mutableStateOf(false) }
+    var storageStats by remember { mutableStateOf(LocalStorageStats(0L, 0L)) }
+    val coroutineScope = rememberCoroutineScope()
 
-    val vulkanLabel = remember(context) {
-        val pm = context.packageManager
-        val hasVk13 = pm.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_VERSION, 0x403000)
-        val hasVk12 = pm.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_VERSION, 0x402000)
-        val hasVk11 = pm.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_VERSION, 0x401000)
-        val hasVk10 = pm.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_VERSION, 0x400000)
-        val hasLevel1 = pm.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_LEVEL, 1)
-        when {
-            hasVk13 -> "Vulkan 1.3 硬體加速"
-            hasVk12 -> "Vulkan 1.2 硬體加速"
-            hasVk11 -> "Vulkan 1.1 硬體加速"
-            hasVk10 && hasLevel1 -> "Vulkan 1.0 硬體加速"
-            hasVk10 -> "Vulkan 基礎支援"
-            else -> "硬體加速渲染"
+    val diagnostics = remember(context, permissionGranted, settings.notificationsEnabled, settings.vibrationEnabled) {
+        collectDeviceDiagnostics(context)
+    }
+
+    LaunchedEffect(context, followedMatches.size, favoriteTeams.size, pinnedLeagueIds.size, logs.size) {
+        storageStats = withContext(Dispatchers.IO) {
+            collectLocalStorageStats(context)
         }
     }
+
+    val unreadCount = remember(logs) { logs.count { !it.isRead } }
 
     val activeOk = settings.notificationsEnabled &&
         (permissionGranted || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU)
@@ -627,7 +629,7 @@ fun AlertsScreen(
                         title = strings.realtimeNotifications,
                         subtitle = strings.followedOnlyAlertsHint,
                         checked = settings.notificationsEnabled,
-                        shape = segmentedListItemShape(0, 3),
+                        shape = segmentedListItemShape(0, 4),
                         onCheckedChange = { checked ->
                             onUpdateSettings { it.copy(notificationsEnabled = checked) }
                         }
@@ -651,7 +653,7 @@ fun AlertsScreen(
                     )
                     val alertInteractions = remember { List(alertOptions.size) { MutableInteractionSource() } }
                     Surface(
-                        shape = segmentedListItemShape(1, 3),
+                        shape = segmentedListItemShape(1, 4),
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -738,10 +740,18 @@ fun AlertsScreen(
                         subtitle = "收到得分或終場推播通知時伴隨震動",
                         checked = settings.vibrationEnabled,
                         enabled = settings.notificationsEnabled,
-                        shape = segmentedListItemShape(2, 3),
+                        shape = segmentedListItemShape(2, 4),
                         onCheckedChange = { checked ->
                             onUpdateSettings { it.copy(vibrationEnabled = checked) }
                         }
+                    )
+                }
+
+                item(key = "notif_channel_status") {
+                    NotificationChannelStatusCard(
+                        diagnostics = diagnostics,
+                        shape = segmentedListItemShape(3, 4),
+                        onOpenSystemSettings = { openAppNotificationSettings(context) }
                     )
                 }
 
@@ -763,7 +773,7 @@ fun AlertsScreen(
                     )
                     val pollInteractions = remember { List(pollOptions.size) { MutableInteractionSource() } }
                     Surface(
-                        shape = segmentedListItemShape(0, 2),
+                        shape = segmentedListItemShape(0, 4),
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -851,13 +861,51 @@ fun AlertsScreen(
                     }
                 }
 
+                item(key = "storage_cache_card") {
+                    StorageAndCacheCard(
+                        storage = storageStats,
+                        isClearing = isClearingCache,
+                        followedCount = followedMatches.size,
+                        favoriteTeamCount = favoriteTeams.size,
+                        pinnedLeagueCount = pinnedLeagueIds.size,
+                        logCount = logs.size,
+                        unreadCount = unreadCount,
+                        shape = segmentedListItemShape(1, 4),
+                        onClearCache = {
+                            if (!isClearingCache) {
+                                isClearingCache = true
+                                coroutineScope.launch {
+                                    withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            context.imageLoader.memoryCache?.clear()
+                                            context.imageLoader.diskCache?.clear()
+                                            context.cacheDir?.listFiles()?.forEach { it.deleteRecursively() }
+                                        }
+                                    }
+                                    storageStats = withContext(Dispatchers.IO) {
+                                        collectLocalStorageStats(context)
+                                    }
+                                    isClearingCache = false
+                                }
+                            }
+                        }
+                    )
+                }
+
+                item(key = "league_coverage_card") {
+                    LeagueCoverageCard(
+                        language = strings.language,
+                        shape = segmentedListItemShape(2, 4)
+                    )
+                }
+
                 item(key = "reset_defaults") {
                     SettingsActionCard(
                         icon = Icons.Rounded.RestartAlt,
                         title = "還原預設設定",
                         subtitle = "重設主題、防雷、通知與同步頻率偏好",
                         iconTint = MaterialTheme.colorScheme.error,
-                        shape = segmentedListItemShape(1, 2),
+                        shape = segmentedListItemShape(3, 4),
                         onClick = { showResetDialog = true }
                     )
                 }
@@ -1290,80 +1338,15 @@ fun AlertsScreen(
                     )
                 }
 
-                item(key = "about_card") {
-                    Surface(
-                        shape = RoundedCornerShape(26.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        modifier = Modifier.fillMaxWidth()
+                item(key = "about_and_diagnostics") {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "版本",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Surface(
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh
-                                ) {
-                                    Text(
-                                        text = "v${BuildConfig.VERSION_NAME}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                    )
-                                }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "繪圖引擎",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Surface(
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
-                                ) {
-                                    Text(
-                                        text = vulkanLabel,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                    )
-                                }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "即時資料來源",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = "ESPN",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
+                        DeviceAndAboutSection(
+                            appName = strings.appName,
+                            diagnostics = diagnostics
+                        )
                     }
                 }
             }
