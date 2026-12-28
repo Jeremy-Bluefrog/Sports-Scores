@@ -10,7 +10,9 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -56,6 +59,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -112,7 +116,9 @@ import com.example.ui.components.SettingsActionButton
 import com.example.ui.components.leagueIcon
 import com.example.ui.components.predictiveBackSurface
 import com.example.ui.components.segmentedListItemShape
+import androidx.compose.ui.semantics.Role
 import com.example.ui.i18n.appStrings
+import com.example.ui.i18n.extraStrings
 import com.example.ui.i18n.localizedDisplayName
 import com.example.ui.i18n.localizedShortName
 import com.example.ui.viewmodel.StandingsNewsUiState
@@ -384,49 +390,69 @@ fun NewsScreen(
                     }
 
                     item(key = "news_search_and_filters") {
+                        val extra = extraStrings
+                        val newsLocale = LocalLocale.current.platformLocale
                         Column(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp)
-                                .padding(bottom = 10.dp)
+                                .padding(bottom = 8.dp)
                         ) {
                             BorderlessSearchField(
                                 query = searchQuery,
-                                placeholder = "搜尋快訊或關鍵字...",
+                                placeholder = extra.searchNewsHint,
                                 onQueryChange = { searchQuery = it },
                                 testTag = "news_search_input",
                                 modifier = Modifier.fillMaxWidth()
                             )
                             val filters = listOf(
-                                "全部",
-                                "影音",
-                                if (savedNews.isNotEmpty()) "已收藏 (${savedNews.size})" else "已收藏"
+                                extra.filterAll,
+                                extra.filterVideo,
+                                if (savedNews.isNotEmpty()) String.format(newsLocale, extra.filterSavedCountFormat, savedNews.size) else extra.filterSaved
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.horizontalScroll(rememberScrollState())
+                            ) {
                                 filters.forEachIndexed { idx, label ->
                                     val active = newsFilter == idx
-                                    Surface(
-                                        onClick = { newsFilter = idx },
-                                        shape = CircleShape,
-                                        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        modifier = Modifier.minimumInteractiveComponentSize().testTag("news_filter_$idx")
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .clip(CircleShape)
+                                            .clickable(role = Role.Tab) { newsFilter = idx }
+                                            .testTag("news_filter_$idx")
                                     ) {
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
-                                        )
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            modifier = Modifier.height(34.dp)
+                                        ) {
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier.padding(horizontal = 14.dp)
+                                            ) {
+                                                Text(
+                                                    text = label,
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
                     }
 
-                    if (displayedNews.isEmpty()) {
+                    if (displayedNews.isEmpty() && (searchQuery.isNotBlank() || newsFilter != 0 || playableVideos.isEmpty())) {
                         item(key = "news_empty_filtered") {
+                            val extra = extraStrings
+                            val emptyLocale = LocalLocale.current.platformLocale
                             Surface(
                                 shape = RoundedCornerShape(24.dp),
                                 color = MaterialTheme.colorScheme.surfaceContainer,
@@ -434,9 +460,10 @@ fun NewsScreen(
                             ) {
                                 Text(
                                     text = when {
-                                        newsFilter == 2 -> "尚未收藏任何快訊，點擊文章右上角的書籤即可離線保存"
-                                        newsFilter == 1 -> "此聯盟目前沒有影音快訊"
-                                        else -> "找不到符合「$searchQuery」的新聞"
+                                        newsFilter == 2 -> extra.savedEmptyHint
+                                        newsFilter == 1 -> extra.videoEmptyHint
+                                        searchQuery.isNotBlank() -> String.format(emptyLocale, extra.newsEmptySearchFormat, searchQuery)
+                                        else -> strings.noNewsFound
                                     },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -528,7 +555,7 @@ fun NewsScreen(
                                     .padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 6.dp)
                             ) {
                                 Text(
-                                    text = if (newsFilter == 2) "已收藏快訊" else strings.navNews,
+                                    text = if (newsFilter == 2) extraStrings.savedNewsHeader else strings.navNews,
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onBackground,
                                     fontWeight = FontWeight.Bold
@@ -692,8 +719,9 @@ fun NewsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
                     .padding(horizontal = 20.dp)
-                    .padding(bottom = 36.dp),
+                    .padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 Box(
@@ -783,7 +811,7 @@ fun NewsScreen(
                         ) {
                             Icon(
                                 imageVector = if (isSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                                contentDescription = if (isSaved) "取消收藏" else "收藏文章",
+                                contentDescription = if (isSaved) extraStrings.unsaveArticleCd else extraStrings.saveArticleCd,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -1109,26 +1137,35 @@ private fun NewsLeadHeroCard(
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            colors = listOf(Color.Transparent, Color(0x38090D16), Color(0xE8090D16))
+                            0.0f to Color(0x66090D16),
+                            0.28f to Color.Transparent,
+                            0.55f to Color(0x38090D16),
+                            1.0f to Color(0xEC090D16)
                         )
                     )
             )
-            Surface(
-                onClick = onToggleSave,
-                shape = CircleShape,
-                color = if (isSaved) MaterialTheme.colorScheme.primary else Color(0x99090D16),
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(12.dp)
-                    .minimumInteractiveComponentSize()
+                    .padding(6.dp)
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onToggleSave)
             ) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(9.dp)) {
-                    Icon(
-                        imageVector = if (isSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                        contentDescription = if (isSaved) "取消收藏" else "收藏文章",
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
-                    )
+                Surface(
+                    shape = CircleShape,
+                    color = if (isSaved) MaterialTheme.colorScheme.primary else Color(0x99090D16),
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (isSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                            contentDescription = if (isSaved) extraStrings.unsaveArticleCd else extraStrings.saveArticleCd,
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
             if (article.isVideo) {
@@ -1236,7 +1273,7 @@ private fun NewsCompactRowCard(
         ) {
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1263,21 +1300,6 @@ private fun NewsCompactRowCard(
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(13.dp)
                         )
-                    }
-                    Surface(
-                        onClick = onToggleSave,
-                        shape = CircleShape,
-                        color = Color.Transparent,
-                        modifier = Modifier.minimumInteractiveComponentSize()
-                    ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(4.dp)) {
-                            Icon(
-                                imageVector = if (isSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                                contentDescription = if (isSaved) "取消收藏" else "收藏文章",
-                                tint = if (isSaved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
                     }
                 }
                 Text(
@@ -1340,6 +1362,29 @@ private fun NewsCompactRowCard(
                             .align(Alignment.Center)
                             .size(28.dp)
                     )
+                }
+                Box(
+                    contentAlignment = Alignment.TopEnd,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(48.dp)
+                        .clickable(role = Role.Button, onClick = onToggleSave)
+                        .padding(6.dp)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = if (isSaved) MaterialTheme.colorScheme.primary else Color(0x99090D16),
+                        modifier = Modifier.size(26.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (isSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                                contentDescription = if (isSaved) extraStrings.unsaveArticleCd else extraStrings.saveArticleCd,
+                                tint = Color.White,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
                 }
             }
         }

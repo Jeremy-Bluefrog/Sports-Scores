@@ -89,6 +89,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -105,6 +106,7 @@ import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.appStrings
 import com.example.ui.i18n.localizedDisplayName
 import com.example.ui.i18n.localizedLabel
+import com.example.ui.i18n.localizedShortName
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -433,8 +435,9 @@ internal fun AllSportsSheet(
                             }
                             .padding(vertical = 2.dp)
                     ) {
+                        val sheetLocale = LocalLocale.current.platformLocale
                         Text(
-                            text = String.format(strings.allCountFormat, totalMatchCount),
+                            text = String.format(sheetLocale, strings.allCountFormat, totalMatchCount),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = allContent,
@@ -552,11 +555,12 @@ internal fun AllSportsSheet(
                     .padding(horizontal = 20.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val statusLocale = LocalLocale.current.platformLocale
                     val statusItems = listOf(
-                        Triple<MatchStatus?, String, Int>(null, strings.statusAll, baseFilteredCount),
-                        Triple(MatchStatus.LIVE, String.format(strings.statusLive, statusCounts.first), statusCounts.first),
-                        Triple(MatchStatus.UPCOMING, String.format(strings.statusUpcoming, statusCounts.second), statusCounts.second),
-                        Triple(MatchStatus.FINAL, String.format(strings.statusFinal, statusCounts.third), statusCounts.third)
+                        Triple<MatchStatus?, String, Int>(null, String.format(statusLocale, strings.statusAll, baseFilteredCount), baseFilteredCount),
+                        Triple(MatchStatus.LIVE, String.format(statusLocale, strings.statusLive, statusCounts.first), statusCounts.first),
+                        Triple(MatchStatus.UPCOMING, String.format(statusLocale, strings.statusUpcoming, statusCounts.second), statusCounts.second),
+                        Triple(MatchStatus.FINAL, String.format(statusLocale, strings.statusFinal, statusCounts.third), statusCounts.third)
                     )
                     val statusInteractions = remember { List(statusItems.size) { MutableInteractionSource() } }
                     ButtonGroup(
@@ -592,7 +596,7 @@ internal fun AllSportsSheet(
                                             .testTag("status_filter_${st?.name?.lowercase() ?: "all"}")
                                     ) {
                                         Text(
-                                            text = if (st == null) "$label $count" else label,
+                                            text = label,
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                                             maxLines = 1,
@@ -722,7 +726,7 @@ internal fun AllSportsSheet(
                     item(key = "cat_all") {
                         val allLive = remember(categoryLiveTotals) { categoryLiveTotals.values.sum() }
                         CategoryFilterPill(
-                            label = strings.statusAll,
+                            label = SportCategory.ALL.localizedLabel(strings.language),
                             icon = Icons.Rounded.Stadium,
                             selected = activeCategory == null,
                             liveCount = allLive,
@@ -1009,8 +1013,9 @@ private fun PinnedLeaguesSection(
                             },
                             modifier = Modifier.size(15.dp)
                         )
+                        val shortLabel = lg.localizedShortName(appStrings.language)
                         Text(
-                            text = lg.shortName,
+                            text = shortLabel,
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = if (isSelected) {
@@ -1043,7 +1048,7 @@ private fun PinnedLeaguesSection(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
-                                contentDescription = lg.shortName,
+                                contentDescription = shortLabel,
                                 tint = if (isSelected) {
                                     MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
                                 } else {

@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
+import com.example.ui.i18n.extraStrings
 import java.io.File
 import java.util.Locale
 
@@ -72,6 +73,7 @@ fun CompactAboutPrivacyCard(
     appName: String,
     modifier: Modifier = Modifier
 ) {
+    val extra = extraStrings
     Surface(
         shape = RoundedCornerShape(26.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -107,7 +109,7 @@ fun CompactAboutPrivacyCard(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "多聯盟即時比分・戰績・快訊影音追蹤",
+                        text = extra.aboutTagline,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -126,7 +128,7 @@ fun CompactAboutPrivacyCard(
                 }
             }
             Text(
-                text = "個人設定、關注賽事與喜愛球隊皆儲存在本機裝置，無需登入帳號。賽事數據來自 ESPN 公開資料，快訊翻譯使用 Google 翻譯。",
+                text = extra.aboutBody,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -136,11 +138,11 @@ fun CompactAboutPrivacyCard(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Icon(Icons.Rounded.Public, null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
-                    Text("ESPN 即時數據", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(extra.espnLiveData, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Icon(Icons.Rounded.Translate, null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
-                    Text("Google 翻譯", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(extra.googleTranslateLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

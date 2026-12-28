@@ -31,6 +31,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -791,13 +792,14 @@ private fun ExpressiveFloatingNavBar(
 ) {
     val strings = appStrings
     val motionScheme = MaterialTheme.motionScheme
-    val navSurfaceColor = MaterialTheme.colorScheme.surfaceContainerHighest
+    val navSurfaceColor = MaterialTheme.colorScheme.surfaceContainerHigh
     Surface(
         modifier = modifier,
         shape = CircleShape,
-        color = navSurfaceColor.copy(alpha = 0.88f),
-        tonalElevation = 6.dp,
-        shadowElevation = 8.dp
+        color = navSurfaceColor.copy(alpha = 0.94f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)),
+        tonalElevation = 3.dp,
+        shadowElevation = 0.dp
     ) {
         Row(
             modifier = Modifier

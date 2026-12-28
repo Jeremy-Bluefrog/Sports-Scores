@@ -104,8 +104,10 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -135,11 +137,14 @@ import com.example.ui.components.PulsingLivePill
 import com.example.ui.components.predictiveBackSurface
 import com.example.ui.components.RollingScoreText
 import com.example.ui.components.TeamLogoBadge
+import com.example.ui.components.contrastOnAccent
 import com.example.ui.components.leagueIcon
 import com.example.ui.components.readableTeamAccent
 import com.example.ui.components.segmentedListItemShape
 import com.example.ui.i18n.appStrings
+import com.example.ui.i18n.extraStrings
 import com.example.ui.i18n.localizedDisplayName
+import com.example.ui.i18n.localizedShortName
 import com.example.ui.theme.ClockMonoStyle
 import com.example.ui.theme.ScoreDisplayLarge
 import com.example.ui.viewmodel.MatchDetailUiState
@@ -297,11 +302,12 @@ fun MatchDetailScreen(
         val statusBarTopDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val hasLinescores = match.awayTeam.linescores.isNotEmpty() && match.homeTeam.linescores.isNotEmpty()
         val minExpandedContentDp = if (hasLinescores) 388.dp else 318.dp
+        val maxHeroRatio = if (hasLinescores) 0.64f else 0.56f
         val expandedHeroHeightDp = maxOf(
             maxHeight * 0.46f,
             statusBarTopDp + minExpandedContentDp
-        ).coerceAtMost(maxHeight * 0.56f)
-        val collapsedHeroHeightDp = statusBarTopDp + 128.dp
+        ).coerceAtMost(maxHeight * maxHeroRatio)
+        val collapsedHeroHeightDp = statusBarTopDp + 136.dp
         val maxCollapsePx = with(density) { (expandedHeroHeightDp - collapsedHeroHeightDp).coerceAtLeast(1.dp).toPx() }
 
         val collapseAnim = remember(match.id) { Animatable(0f) }
@@ -413,7 +419,7 @@ fun MatchDetailScreen(
                                 },
                                 colors = ToggleButtonDefaults.colors(
                                     checkedContainerColor = leadingAccent,
-                                    checkedContentColor = Color.White,
+                                    checkedContentColor = contrastOnAccent(leadingAccent),
                                     containerColor = MaterialTheme.colorScheme.surfaceContainer,
                                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                                 ),
@@ -798,46 +804,70 @@ fun MatchDetailScreen(
                         val keyPlayCount = detail.plays.count { it.isScoringPlay }
                         val filteredPlays = if (showKeyPlaysOnly) detail.plays.filter { it.isScoringPlay } else detail.plays
                         item(key = "plays_filter_bar") {
+                            val extra = extraStrings
+                            val playsLocale = LocalLocale.current.platformLocale
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.padding(bottom = 8.dp)
+                                modifier = Modifier.padding(bottom = 4.dp)
                             ) {
-                                Surface(
-                                    onClick = { showKeyPlaysOnly = false },
-                                    shape = CircleShape,
-                                    color = if (!showKeyPlaysOnly) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                Box(
+                                    contentAlignment = Alignment.Center,
                                     modifier = Modifier
-                                        .minimumInteractiveComponentSize()
+                                        .height(48.dp)
+                                        .clip(CircleShape)
+                                        .clickable(role = Role.Tab) { showKeyPlaysOnly = false }
                                         .testTag("plays_filter_all")
                                 ) {
-                                    Text(
-                                        text = "全部 (${detail.plays.size})",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (!showKeyPlaysOnly) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                                    )
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = if (!showKeyPlaysOnly) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        modifier = Modifier.height(36.dp)
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.padding(horizontal = 14.dp)
+                                        ) {
+                                            Text(
+                                                text = String.format(playsLocale, extra.playsAllFormat, detail.plays.size),
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                color = if (!showKeyPlaysOnly) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
                                 }
-                                Surface(
-                                    onClick = { showKeyPlaysOnly = true },
-                                    shape = CircleShape,
-                                    color = if (showKeyPlaysOnly) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                Box(
+                                    contentAlignment = Alignment.Center,
                                     modifier = Modifier
-                                        .minimumInteractiveComponentSize()
+                                        .height(48.dp)
+                                        .clip(CircleShape)
+                                        .clickable(role = Role.Tab) { showKeyPlaysOnly = true }
                                         .testTag("plays_filter_key")
                                 ) {
-                                    Text(
-                                        text = "關鍵事件 ($keyPlayCount)",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (showKeyPlaysOnly) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                                    )
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = if (showKeyPlaysOnly) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        modifier = Modifier.height(36.dp)
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.padding(horizontal = 14.dp)
+                                        ) {
+                                            Text(
+                                                text = String.format(playsLocale, extra.playsKeyFormat, keyPlayCount),
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                color = if (showKeyPlaysOnly) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
                         if (filteredPlays.isEmpty()) {
-                            item { EmptyTabHint("目前尚無關鍵得分事件") }
+                            item { EmptyTabHint(extraStrings.noKeyPlaysYet) }
                         } else {
                             items(filteredPlays, key = { it.id }, contentType = { "play_row" }) { play ->
                                 PlayEventTimelineRow(play = play)
@@ -1037,6 +1067,7 @@ fun MatchDetailScreen(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
+                                .padding(horizontal = 4.dp)
                                 .graphicsLayer { alpha = leagueAlpha },
                             contentAlignment = Alignment.Center
                         ) {
@@ -1045,7 +1076,7 @@ fun MatchDetailScreen(
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f)
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
@@ -1056,7 +1087,7 @@ fun MatchDetailScreen(
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Text(
-                                        text = match.league.localizedDisplayName(strings.language),
+                                        text = match.league.localizedShortName(strings.language),
                                         style = MaterialTheme.typography.labelLarge,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
@@ -1065,7 +1096,8 @@ fun MatchDetailScreen(
                                 }
                             }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        val extra = extraStrings
+                        Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
                             if (match.status == MatchStatus.UPCOMING) {
                                 FilledTonalIconButton(
                                     onClick = {
@@ -1080,7 +1112,7 @@ fun MatchDetailScreen(
                                     },
                                     modifier = Modifier.testTag("detail_calendar_button")
                                 ) {
-                                    Icon(Icons.Rounded.Event, contentDescription = "加入行事曆提醒", modifier = Modifier.size(20.dp))
+                                    Icon(Icons.Rounded.Event, contentDescription = extra.addToCalendarCd, modifier = Modifier.size(20.dp))
                                 }
                             }
                             if (match.status != MatchStatus.FINAL) {
@@ -1091,7 +1123,7 @@ fun MatchDetailScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.PushPin,
-                                        contentDescription = if (isPinnedLive) "取消釘選即時賽況" else "釘選即時賽況通知",
+                                        contentDescription = if (isPinnedLive) extra.unpinLiveCd else extra.pinLiveCd,
                                         modifier = Modifier.size(19.dp)
                                     )
                                 }
@@ -1331,7 +1363,14 @@ private fun LinescoreStrip(away: TeamInfo, home: TeamInfo) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(away.abbreviation, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(42.dp))
+            Text(
+                text = away.abbreviation,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.width(42.dp)
+            )
             away.linescores.take(count).forEach {
                 Text(it, style = ClockMonoStyle, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
             }
@@ -1355,7 +1394,14 @@ private fun LinescoreStrip(away: TeamInfo, home: TeamInfo) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(home.abbreviation, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(42.dp))
+            Text(
+                text = home.abbreviation,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.width(42.dp)
+            )
             home.linescores.take(count).forEach {
                 Text(it, style = ClockMonoStyle, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
             }
@@ -1479,31 +1525,41 @@ private fun DetailTeamScoreColumn(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Surface(
-                onClick = { if (collapseFractionProvider() < 0.35f) onToggleFavorite() },
-                shape = CircleShape,
-                color = if (isFavorite) accent else accent.copy(alpha = 0.16f),
+            val favOnColor = contrastOnAccent(accent)
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .minimumInteractiveComponentSize()
+                    .height(48.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button) {
+                        if (collapseFractionProvider() < 0.35f) onToggleFavorite()
+                    }
                     .testTag("detail_fav_team_${team.id}")
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                Surface(
+                    shape = CircleShape,
+                    color = if (isFavorite) accent else accent.copy(alpha = 0.16f),
+                    modifier = Modifier.height(28.dp)
                 ) {
-                    Icon(
-                        imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                        contentDescription = if (isFavorite) appStrings.removeFollowCd else appStrings.addFollowCd,
-                        tint = if (isFavorite) Color.White else accent,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Text(
-                        text = if (isFavorite) "已追蹤" else "追蹤",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (isFavorite) Color.White else accent,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(horizontal = 11.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            contentDescription = if (isFavorite) appStrings.removeFollowCd else appStrings.addFollowCd,
+                            tint = if (isFavorite) favOnColor else accent,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = if (isFavorite) extraStrings.followedTeam else extraStrings.followTeam,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isFavorite) favOnColor else accent,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }
@@ -1635,7 +1691,7 @@ private fun MatchRealInfoCard(
         if (kickoffFormatted != null) add(Triple(Icons.Rounded.Schedule, strings.kickoffTimeLabel, kickoffFormatted))
         if (!hideDuplicateOdds && !match.oddsDisplay.isNullOrBlank()) add(Triple(Icons.AutoMirrored.Rounded.TrendingUp, strings.oddsLabel, match.oddsDisplay))
         if (match.venue.isNotBlank()) add(Triple(Icons.Rounded.LocationOn, strings.venueLabel, match.venue))
-        if (!weatherSummary.isNullOrBlank()) add(Triple(Icons.Rounded.Thermostat, "場地天氣", weatherSummary))
+        if (!weatherSummary.isNullOrBlank()) add(Triple(Icons.Rounded.Thermostat, extraStrings.weatherLabel, weatherSummary))
         if (!attendance.isNullOrBlank()) add(Triple(Icons.Rounded.Groups, strings.attendanceLabel, attendance))
         if (match.broadcasts.isNotEmpty()) add(Triple(Icons.Rounded.LiveTv, strings.broadcastLabel, match.broadcasts.joinToString(" · ")))
         if (officials.isNotEmpty()) add(Triple(Icons.Rounded.Gavel, strings.officialsLabel, officials.joinToString(" · ")))
@@ -1891,7 +1947,7 @@ private fun RecentFormAndSeriesCard(
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
-                    text = "近況與對戰紀錄",
+                    text = extraStrings.recentFormTitle,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold
                 )
@@ -1953,7 +2009,7 @@ private fun TeamFormStrip(
                     else -> MaterialTheme.colorScheme.surfaceContainerHighest
                 }
                 val fg = when (game.outcome) {
-                    "W" -> Color.White
+                    "W" -> contrastOnAccent(accent)
                     "L" -> MaterialTheme.colorScheme.onErrorContainer
                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                 }
@@ -1998,6 +2054,7 @@ private fun BoxScoreTableCard(
             modifier = Modifier.padding(vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            val extra = extraStrings
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2006,30 +2063,41 @@ private fun BoxScoreTableCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "球員數據",
+                    text = extra.playerBoxScoreTitle,
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     groups.forEachIndexed { idx, group ->
                         val activeChip = idx == selectedIndex
                         val chipColor = if (idx == 0) awayColor else homeColor
-                        Surface(
-                            onClick = { onSelectTeam(idx) },
-                            shape = CircleShape,
-                            color = if (activeChip) chipColor else chipColor.copy(alpha = 0.16f),
-                            modifier = Modifier.height(48.dp)
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .height(48.dp)
+                                .clip(CircleShape)
+                                .clickable(role = Role.Tab) { onSelectTeam(idx) }
                         ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(horizontal = 14.dp)
+                            Surface(
+                                shape = CircleShape,
+                                color = if (activeChip) chipColor else chipColor.copy(alpha = 0.16f),
+                                modifier = Modifier.height(34.dp)
                             ) {
-                                Text(
-                                    text = group.teamAbbr,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (activeChip) Color.White else chipColor,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 14.dp)
+                                ) {
+                                    Text(
+                                        text = group.teamAbbr,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (activeChip) contrastOnAccent(chipColor) else chipColor,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     }
@@ -2044,7 +2112,7 @@ private fun BoxScoreTableCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "球員",
+                    text = extra.playerColumnLabel,
                     style = MaterialTheme.typography.labelSmall,
                     color = accentColor,
                     fontWeight = FontWeight.Bold,
@@ -2058,7 +2126,9 @@ private fun BoxScoreTableCard(
                             color = accentColor,
                             fontWeight = FontWeight.Bold,
                             textAlign = TextAlign.Center,
-                            modifier = Modifier.width(48.dp)
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.width(54.dp)
                         )
                     }
                 }
@@ -2100,7 +2170,8 @@ private fun BoxScoreTableCard(
                                     color = MaterialTheme.colorScheme.onSurface,
                                     textAlign = TextAlign.Center,
                                     maxLines = 1,
-                                    modifier = Modifier.width(48.dp)
+                                    softWrap = false,
+                                    modifier = Modifier.width(54.dp)
                                 )
                             }
                         }

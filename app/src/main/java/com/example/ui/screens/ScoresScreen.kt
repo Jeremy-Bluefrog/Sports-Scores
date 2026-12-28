@@ -105,11 +105,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -415,11 +418,12 @@ fun ScoresScreen(
                 }
 
                 item(key = "unified_filter_row") {
+                    val filterLocale = LocalLocale.current.platformLocale
                     val hasCustomFilter = state.selectedStatusFilter != null || state.showFollowedOnly
                     val filterLabel = when {
-                        state.selectedStatusFilter == MatchStatus.LIVE -> String.format(strings.statusLive, statusCounts.first)
-                        state.selectedStatusFilter == MatchStatus.UPCOMING -> String.format(strings.statusUpcoming, statusCounts.second)
-                        state.selectedStatusFilter == MatchStatus.FINAL -> String.format(strings.statusFinal, statusCounts.third)
+                        state.selectedStatusFilter == MatchStatus.LIVE -> String.format(filterLocale, strings.statusLive, statusCounts.first)
+                        state.selectedStatusFilter == MatchStatus.UPCOMING -> String.format(filterLocale, strings.statusUpcoming, statusCounts.second)
+                        state.selectedStatusFilter == MatchStatus.FINAL -> String.format(filterLocale, strings.statusFinal, statusCounts.third)
                         state.showFollowedOnly -> strings.followedChipPrefix
                         else -> null
                     }
@@ -482,7 +486,7 @@ fun ScoresScreen(
                                 shape = CircleShape,
                                 color = toggleBg,
                                 modifier = Modifier
-                                    .height(36.dp)
+                                    .height(32.dp)
                                     .animateContentSize(animationSpec = searchMotionScheme.fastSpatialSpec())
                             ) {
                                 Row(
@@ -495,7 +499,7 @@ fun ScoresScreen(
                                         contentDescription = strings.allSportsAndLeagues,
                                         tint = toggleFg,
                                         modifier = Modifier
-                                            .size(18.dp)
+                                            .size(17.dp)
                                             .graphicsLayer { rotationZ = toggleIconRotation }
                                     )
                                     if (filterLabel != null) {
@@ -521,6 +525,7 @@ fun ScoresScreen(
                             followedSelected = state.showFollowedOnly,
                             followedCount = followedIds.size + favTeamKeys.size,
                             onToggleFollowedOnly = onToggleFollowedOnly,
+                            contentPadding = PaddingValues(start = 8.dp, end = 16.dp),
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -558,7 +563,7 @@ fun ScoresScreen(
                 if (state.isInitialLoading && state.matches.isEmpty()) {
                     item(key = "skeleton_loading") {
                         MatchCardSkeletonList(
-                            hint = String.format(strings.syncingSportsFormat, SportLeague.activeCategories.size)
+                            hint = String.format(LocalLocale.current.platformLocale, strings.syncingSportsFormat, SportLeague.activeCategories.size)
                         )
                     }
                 } else if (state.errorMessage != null && state.matches.isEmpty()) {
@@ -578,12 +583,13 @@ fun ScoresScreen(
                         state.selectedStatusFilter != null ||
                         state.searchQuery.isNotBlank()
                     item(key = "empty_state") {
+                        val emptyLocale = LocalLocale.current.platformLocale
                         EmptyOrErrorBlock(
                             icon = Icons.Rounded.SportsScore,
                             title = if (state.showFollowedOnly) {
                                 strings.noFollowedMatches
                             } else if (state.selectedLeague != SportLeague.ALL) {
-                                String.format(strings.noLeagueMatchesFormat, state.selectedLeague.localizedDisplayName(strings.language))
+                                String.format(emptyLocale, strings.noLeagueMatchesFormat, state.selectedLeague.localizedDisplayName(strings.language))
                             } else {
                                 strings.noMatchingMatches
                             },
@@ -750,13 +756,16 @@ fun ScoresScreen(
                             add(state.selectedLeague.localizedShortName(strings.language))
                         }
                         add(dateLabel)
-                        if (liveCount > 0) add(String.format(strings.statusLive, liveCount))
-                        if (upcomingCount > 0) add(String.format(strings.statusUpcoming, upcomingCount))
-                        if (finalCount > 0) add(String.format(strings.statusFinal, finalCount))
+                        if (liveCount > 0) add(String.format(mastheadLocale, strings.statusLive, liveCount))
+                        if (upcomingCount > 0) add(String.format(mastheadLocale, strings.statusUpcoming, upcomingCount))
+                        if (finalCount > 0) add(String.format(mastheadLocale, strings.statusFinal, finalCount))
                         if (liveCount == 0 && upcomingCount == 0 && finalCount == 0) {
-                            add(String.format(strings.totalMatchesFormat, dateLabel, 0))
+                            add(String.format(mastheadLocale, strings.totalMatchesFormat, dateLabel, 0))
                         }
-                        val rawClock = state.lastUpdatedLabel.substringAfter("更新於 ", "").trim()
+                        val rawClock = Regex("\\d{1,2}:\\d{2}(?::\\d{2})?")
+                            .find(state.lastUpdatedLabel)
+                            ?.value
+                            .orEmpty()
                         val syncClock = if (rawClock.count { it == ':' } >= 2) {
                             rawClock.substringBeforeLast(':')
                         } else {
@@ -961,6 +970,8 @@ private fun DateSwitcherStrip(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        val canScrollLeft by remember { derivedStateOf { listState.canScrollBackward } }
+        val canScrollRight by remember { derivedStateOf { listState.canScrollForward } }
         Surface(
             modifier = Modifier
                 .weight(1f)
@@ -970,8 +981,34 @@ private fun DateSwitcherStrip(
         ) {
             LazyRow(
                 state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 6.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        val fadeWidthPx = 22.dp.toPx()
+                        if (canScrollLeft) {
+                            drawRect(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(Color.Transparent, Color.Black),
+                                    startX = 0f,
+                                    endX = fadeWidthPx
+                                ),
+                                blendMode = BlendMode.DstIn
+                            )
+                        }
+                        if (canScrollRight) {
+                            drawRect(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(Color.Black, Color.Transparent),
+                                    startX = (size.width - fadeWidthPx).coerceAtLeast(0f),
+                                    endX = size.width
+                                ),
+                                blendMode = BlendMode.DstIn
+                            )
+                        }
+                    },
+                contentPadding = PaddingValues(horizontal = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {

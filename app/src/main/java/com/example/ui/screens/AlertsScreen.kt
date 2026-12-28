@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -135,6 +136,7 @@ import com.example.ui.components.readableTeamAccent
 import com.example.ui.components.segmentedListItemShape
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.appStrings
+import com.example.ui.i18n.extraStrings
 import com.example.ui.i18n.localizedShortName
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -178,6 +180,8 @@ fun AlertsScreen(
     modifier: Modifier = Modifier
 ) {
     val strings = appStrings
+    val extra = extraStrings
+    val locale = LocalLocale.current.platformLocale
     val context = LocalContext.current
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -378,15 +382,15 @@ fun AlertsScreen(
                                     verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Text(
-                                        text = if (activeOk) "即時推播運行中" else "即時推播已暫停",
+                                        text = if (activeOk) extra.liveAlertsActive else extra.liveAlertsPaused,
                                         style = MaterialTheme.typography.titleLarge,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     val syncLabel = if (settings.autoPollSeconds <= 0) {
-                                        "手動同步模式"
+                                        extra.manualSyncMode
                                     } else {
-                                        "每 ${settings.autoPollSeconds} 秒自動更新"
+                                        String.format(locale, extra.autoSyncSecondsFormat, settings.autoPollSeconds)
                                     }
                                     Text(
                                         text = syncLabel,
@@ -402,19 +406,19 @@ fun AlertsScreen(
                             ) {
                                 SettingsStatPill(
                                     count = followedMatches.size,
-                                    label = "追蹤賽事",
+                                    label = extra.statFollowedMatches,
                                     icon = Icons.Rounded.NotificationsActive,
                                     modifier = Modifier.weight(1f)
                                 )
                                 SettingsStatPill(
                                     count = favoriteTeams.size,
-                                    label = "喜愛球隊",
+                                    label = extra.statFavoriteTeams,
                                     icon = Icons.Rounded.Favorite,
                                     modifier = Modifier.weight(1f)
                                 )
                                 SettingsStatPill(
                                     count = pinnedLeagueIds.size,
-                                    label = "置頂聯盟",
+                                    label = extra.statPinnedLeagues,
                                     icon = Icons.Rounded.PushPin,
                                     modifier = Modifier.weight(1f)
                                 )
@@ -427,15 +431,15 @@ fun AlertsScreen(
                 item(key = "section_appearance_header") {
                     SettingsSectionHeader(
                         icon = Icons.Rounded.Palette,
-                        title = "外觀與顯示"
+                        title = extra.appearanceSection
                     )
                 }
 
                 item(key = "pref_theme_mode") {
                     val themeModes = listOf(
-                        Triple("SYSTEM", "跟隨系統", Icons.Rounded.AutoMode),
-                        Triple("LIGHT", "淺色", Icons.Rounded.LightMode),
-                        Triple("DARK", "深色", Icons.Rounded.DarkMode)
+                        Triple("SYSTEM", extra.themeSystem, Icons.Rounded.AutoMode),
+                        Triple("LIGHT", extra.themeLight, Icons.Rounded.LightMode),
+                        Triple("DARK", extra.themeDark, Icons.Rounded.DarkMode)
                     )
                     val activeMode = settings.themeMode.ifBlank {
                         if (settings.darkTheme) "DARK" else "LIGHT"
@@ -464,13 +468,13 @@ fun AlertsScreen(
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "主題模式",
+                                        text = extra.themeModeTitle,
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = "切換跟隨系統、淺色或深色介面",
+                                        text = extra.themeModeSubtitle,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -552,8 +556,8 @@ fun AlertsScreen(
                 item(key = "pref_hide_spoilers") {
                     SettingsSwitchCard(
                         icon = Icons.Rounded.VisibilityOff,
-                        title = "防雷隱藏賽果",
-                        subtitle = "首頁隱藏進行中與已結束比賽的比分與單節分數",
+                        title = extra.hideSpoilersTitle,
+                        subtitle = extra.hideSpoilersSubtitle,
                         checked = settings.hideSpoilers,
                         shape = segmentedListItemShape(1, 5),
                         onCheckedChange = { checked ->
@@ -565,8 +569,8 @@ fun AlertsScreen(
                 item(key = "pref_hide_odds") {
                     SettingsSwitchCard(
                         icon = Icons.Rounded.MoneyOff,
-                        title = "隱藏賭盤與賠率",
-                        subtitle = "隱藏賽事卡片與戰報中的讓分、大小分與獨贏賠率",
+                        title = extra.hideOddsTitle,
+                        subtitle = extra.hideOddsSubtitle,
                         checked = settings.hideOdds,
                         shape = segmentedListItemShape(2, 5),
                         onCheckedChange = { checked ->
@@ -578,8 +582,8 @@ fun AlertsScreen(
                 item(key = "pref_haptics") {
                     SettingsSwitchCard(
                         icon = Icons.Rounded.TouchApp,
-                        title = "觸覺震動回饋",
-                        subtitle = "切換分頁、篩選與點擊按鈕時提供細緻震動",
+                        title = extra.hapticsTitle,
+                        subtitle = extra.hapticsSubtitle,
                         checked = settings.hapticsEnabled,
                         shape = segmentedListItemShape(3, 5),
                         onCheckedChange = { checked ->
@@ -654,7 +658,7 @@ fun AlertsScreen(
                                     active = settings.notificationsEnabled
                                 )
                                 Text(
-                                    text = "推播事件類型",
+                                    text = extra.alertTypesTitle,
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = if (settings.notificationsEnabled) {
@@ -720,8 +724,8 @@ fun AlertsScreen(
                 item(key = "notif_vibration") {
                     SettingsSwitchCard(
                         icon = Icons.Rounded.Vibration,
-                        title = "通知震動提醒",
-                        subtitle = "收到得分或終場推播通知時伴隨震動",
+                        title = extra.vibrationTitle,
+                        subtitle = extra.vibrationSubtitle,
                         checked = settings.vibrationEnabled,
                         enabled = settings.notificationsEnabled,
                         shape = segmentedListItemShape(2, 6),
@@ -753,8 +757,8 @@ fun AlertsScreen(
                 item(key = "notif_channel_status") {
                     SettingsActionCard(
                         icon = Icons.Rounded.NotificationsActive,
-                        title = "系統通知設定",
-                        subtitle = if (systemNotifAllowed) "前往管理系統橫幅、音效與通知權限" else "系統已封鎖通知，點擊前往開啟",
+                        title = extra.systemNotifTitle,
+                        subtitle = if (systemNotifAllowed) extra.systemNotifAllowedSub else extra.systemNotifBlockedSub,
                         iconTint = if (systemNotifAllowed) null else MaterialTheme.colorScheme.error,
                         shape = segmentedListItemShape(5, 6),
                         onClick = { openAppNotificationSettings(context) }
@@ -765,7 +769,7 @@ fun AlertsScreen(
                 item(key = "section_sync_header") {
                     SettingsSectionHeader(
                         icon = Icons.Rounded.Sync,
-                        title = "資料與同步",
+                        title = extra.dataSyncSection,
                         modifier = Modifier.padding(top = 14.dp)
                     )
                 }
@@ -775,7 +779,7 @@ fun AlertsScreen(
                         15 to "15s",
                         30 to "30s",
                         60 to "60s",
-                        0 to "手動"
+                        0 to extra.pollManualOption
                     )
                     val pollInteractions = remember { List(pollOptions.size) { MutableInteractionSource() } }
                     Surface(
@@ -794,14 +798,14 @@ fun AlertsScreen(
                                 SettingsRowIcon(icon = Icons.Rounded.Speed, active = true)
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "自動更新頻率",
+                                        text = extra.pollIntervalTitle,
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
                                         text = if (settings.autoPollSeconds <= 0) {
-                                            "已停用背景自動更新，僅於下拉重新整理時同步"
+                                            extra.pollManualSub
                                         } else {
                                             strings.autoPollHint
                                         },
@@ -870,8 +874,8 @@ fun AlertsScreen(
                 item(key = "storage_cache_card") {
                     SettingsActionCard(
                         icon = Icons.Rounded.CleaningServices,
-                        title = if (isClearingCache) "正在清理快取…" else "清除圖片與暫存快取",
-                        subtitle = "目前暫存占用 ${formatByteSize(cacheSizeBytes)}",
+                        title = if (isClearingCache) extra.clearingCacheTitle else extra.clearCacheTitle,
+                        subtitle = String.format(locale, extra.cacheSizeFormat, formatByteSize(cacheSizeBytes)),
                         shape = segmentedListItemShape(1, 3),
                         onClick = {
                             if (!isClearingCache) {
@@ -897,8 +901,8 @@ fun AlertsScreen(
                 item(key = "reset_defaults") {
                     SettingsActionCard(
                         icon = Icons.Rounded.RestartAlt,
-                        title = "還原預設設定",
-                        subtitle = "重設主題、防雷、通知與同步頻率偏好",
+                        title = extra.resetDefaultsTitle,
+                        subtitle = extra.resetDefaultsSubtitle,
                         iconTint = MaterialTheme.colorScheme.error,
                         shape = segmentedListItemShape(2, 3),
                         onClick = { showResetDialog = true }
@@ -910,7 +914,7 @@ fun AlertsScreen(
                     item(key = "section_follows_header") {
                         SettingsSectionHeader(
                             icon = Icons.Rounded.Favorite,
-                            title = "我的追蹤",
+                            title = extra.myFollowsSection,
                             badgeCount = pinnedLeagueIds.size + favoriteTeams.size + followedMatches.size,
                             modifier = Modifier.padding(top = 14.dp)
                         )
@@ -934,46 +938,54 @@ fun AlertsScreen(
                             ) {
                                 if (pinnedLeagueIds.isNotEmpty()) {
                                     Text(
-                                        text = "置頂聯盟",
+                                        text = extra.pinnedLeaguesLabel,
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.padding(start = 2.dp)
                                     )
                                     FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        verticalArrangement = Arrangement.spacedBy(0.dp)
                                     ) {
                                         pinnedLeagueIds.forEach { lgId ->
                                             val lg = SportLeague.fromId(lgId)
-                                            Surface(
-                                                onClick = { onUnpinLeague(lg) },
-                                                shape = CircleShape,
-                                                color = MaterialTheme.colorScheme.primaryContainer,
-                                                modifier = Modifier.minimumInteractiveComponentSize()
+                                            Box(
+                                                modifier = Modifier
+                                                    .height(48.dp)
+                                                    .clip(CircleShape)
+                                                    .clickable(role = Role.Button) { onUnpinLeague(lg) },
+                                                contentAlignment = Alignment.Center
                                             ) {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                                    modifier = Modifier.height(36.dp)
                                                 ) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.PushPin,
-                                                        contentDescription = null,
-                                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                        modifier = Modifier.size(13.dp)
-                                                    )
-                                                    Text(
-                                                        text = lg.localizedShortName(strings.language),
-                                                        style = MaterialTheme.typography.labelLarge,
-                                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                        fontWeight = FontWeight.SemiBold
-                                                    )
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.Close,
-                                                        contentDescription = strings.close,
-                                                        tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f),
-                                                        modifier = Modifier.size(13.dp)
-                                                    )
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                        modifier = Modifier.padding(horizontal = 12.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.PushPin,
+                                                            contentDescription = null,
+                                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                            modifier = Modifier.size(13.dp)
+                                                        )
+                                                        Text(
+                                                            text = lg.localizedShortName(strings.language),
+                                                            style = MaterialTheme.typography.labelLarge,
+                                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            maxLines = 1
+                                                        )
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Close,
+                                                            contentDescription = strings.close,
+                                                            tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f),
+                                                            modifier = Modifier.size(13.dp)
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -981,55 +993,70 @@ fun AlertsScreen(
                                 }
                                 if (favoriteTeams.isNotEmpty()) {
                                     Text(
-                                        text = "喜愛球隊",
+                                        text = extra.favoriteTeamsLabel,
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.padding(start = 2.dp)
                                     )
                                     FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        verticalArrangement = Arrangement.spacedBy(0.dp)
                                     ) {
                                         favoriteTeams.forEach { team ->
                                             val accent = readableTeamAccent(team.colorHex, MaterialTheme.colorScheme.secondary)
-                                            Surface(
-                                                onClick = { onOpenFavoriteTeam(team) },
-                                                shape = CircleShape,
-                                                color = accent.copy(alpha = 0.2f),
-                                                modifier = Modifier.minimumInteractiveComponentSize()
+                                            Box(
+                                                modifier = Modifier.height(48.dp),
+                                                contentAlignment = Alignment.Center
                                             ) {
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = accent.copy(alpha = 0.2f),
+                                                    modifier = Modifier
+                                                        .matchParentSize()
+                                                        .padding(vertical = 6.dp)
+                                                ) {}
                                                 Row(
                                                     verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                                    modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
+                                                    modifier = Modifier.height(48.dp)
                                                 ) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.Favorite,
-                                                        contentDescription = null,
-                                                        tint = accent,
-                                                        modifier = Modifier.size(13.dp)
-                                                    )
-                                                    Text(
-                                                        text = team.name,
-                                                        style = MaterialTheme.typography.labelLarge,
-                                                        color = MaterialTheme.colorScheme.onSurface,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        maxLines = 1
-                                                    )
-                                                    Surface(
-                                                        onClick = { onRemoveFavoriteTeam(team.teamKey) },
-                                                        shape = CircleShape,
-                                                        color = Color.Transparent,
-                                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                        modifier = Modifier
+                                                            .weight(1f, fill = false)
+                                                            .height(48.dp)
+                                                            .clip(CircleShape)
+                                                            .clickable(role = Role.Button) { onOpenFavoriteTeam(team) }
+                                                            .padding(start = 12.dp, end = 4.dp)
                                                     ) {
-                                                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(6.dp)) {
-                                                            Icon(
-                                                                imageVector = Icons.Rounded.Close,
-                                                                contentDescription = strings.close,
-                                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                                modifier = Modifier.size(13.dp)
-                                                            )
-                                                        }
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Favorite,
+                                                            contentDescription = null,
+                                                            tint = accent,
+                                                            modifier = Modifier.size(13.dp)
+                                                        )
+                                                        Text(
+                                                            text = team.name,
+                                                            style = MaterialTheme.typography.labelLarge,
+                                                            color = MaterialTheme.colorScheme.onSurface,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                    Box(
+                                                        contentAlignment = Alignment.Center,
+                                                        modifier = Modifier
+                                                            .size(48.dp)
+                                                            .clip(CircleShape)
+                                                            .clickable(role = Role.Button) { onRemoveFavoriteTeam(team.teamKey) }
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Close,
+                                                            contentDescription = strings.close,
+                                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            modifier = Modifier.size(14.dp)
+                                                        )
                                                     }
                                                 }
                                             }
@@ -1157,13 +1184,19 @@ fun AlertsScreen(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 6.dp)
                         ) {
                             Text(
                                 text = strings.notificationLogsTitle,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onBackground
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
                             if (logs.isNotEmpty()) {
                                 val unreadLogCount = remember(logs) { logs.count { !it.isRead } }
@@ -1179,9 +1212,11 @@ fun AlertsScreen(
                                         color = MaterialTheme.colorScheme.errorContainer
                                     ) {
                                         Text(
-                                            text = String.format(LocalLocale.current.platformLocale, strings.unreadFormat, unreadLogCount),
+                                            text = String.format(locale, strings.unreadFormat, unreadLogCount),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onErrorContainer,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                         )
                                     }
@@ -1189,14 +1224,20 @@ fun AlertsScreen(
                             }
                         }
                         if (logs.isNotEmpty()) {
-                            Row {
-                                TextButton(onClick = onMarkAllRead) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(
+                                    onClick = onMarkAllRead,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
                                     Icon(Icons.Rounded.DoneAll, null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text(strings.markAllRead)
+                                    Text(strings.markAllRead, maxLines = 1)
                                 }
-                                TextButton(onClick = onClearLogs) {
-                                    Text(strings.clear, color = MaterialTheme.colorScheme.error)
+                                TextButton(
+                                    onClick = onClearLogs,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Text(strings.clear, color = MaterialTheme.colorScheme.error, maxLines = 1)
                                 }
                             }
                         }
@@ -1337,7 +1378,7 @@ fun AlertsScreen(
                 item(key = "section_about_header") {
                     SettingsSectionHeader(
                         icon = Icons.Rounded.Info,
-                        title = "關於 ${strings.appName}",
+                        title = String.format(locale, extra.aboutPrefixFormat, strings.appName),
                         modifier = Modifier.padding(top = 18.dp)
                     )
                 }
@@ -1456,8 +1497,9 @@ fun AlertsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .navigationBarsPadding()
                     .padding(horizontal = 18.dp)
-                    .padding(bottom = 28.dp),
+                    .padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
@@ -1541,13 +1583,13 @@ fun AlertsScreen(
             },
             title = {
                 Text(
-                    text = "還原預設設定？",
+                    text = extra.resetDialogTitle,
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
                 Text(
-                    text = "這將重設主題模式、防雷隱藏、觸覺回饋、語言、推播通知與自動同步頻率，不會移除你已追蹤的賽事或喜愛球隊。",
+                    text = extra.resetDialogBody,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1568,7 +1610,7 @@ fun AlertsScreen(
                         contentColor = MaterialTheme.colorScheme.onError
                     )
                 ) {
-                    Text("還原", fontWeight = FontWeight.Bold)
+                    Text(extra.resetConfirmBtn, fontWeight = FontWeight.Bold)
                 }
             }
         )

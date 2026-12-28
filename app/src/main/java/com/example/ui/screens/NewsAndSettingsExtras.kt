@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -60,6 +62,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -78,9 +81,11 @@ import com.example.data.model.AlertSettings
 import com.example.data.model.MatchStatus
 import com.example.data.model.TeamScheduleGame
 import com.example.data.model.UserMatchPick
+import com.example.ui.components.contrastOnAccent
 import com.example.ui.components.readableTeamAccent
 import com.example.ui.components.segmentedListItemShape
 import com.example.ui.i18n.appStrings
+import com.example.ui.i18n.extraStrings
 import com.example.ui.i18n.localizedDisplayName
 import com.example.ui.theme.ClockMonoStyle
 import com.example.ui.viewmodel.TeamScheduleUiState
@@ -94,6 +99,7 @@ fun BorderlessSearchField(
     testTag: String,
     modifier: Modifier = Modifier
 ) {
+    val extra = extraStrings
     Surface(
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -102,7 +108,7 @@ fun BorderlessSearchField(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(horizontal = 14.dp)
+            modifier = Modifier.padding(start = 14.dp, end = if (query.isNotEmpty()) 2.dp else 14.dp)
         ) {
             Icon(
                 imageVector = Icons.Rounded.Search,
@@ -116,7 +122,8 @@ fun BorderlessSearchField(
                         text = placeholder,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 BasicTextField(
@@ -136,7 +143,7 @@ fun BorderlessSearchField(
                 IconButton(onClick = { onQueryChange("") }) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
-                        contentDescription = "清除搜尋",
+                        contentDescription = extra.clearSearchCd,
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -153,6 +160,8 @@ fun QuietHoursSettingsCard(
     shape: Shape,
     onUpdate: ((AlertSettings) -> AlertSettings) -> Unit
 ) {
+    val extra = extraStrings
+    val locale = LocalLocale.current.platformLocale
     val startHours = listOf(21, 22, 23, 0, 1)
     val endHours = listOf(6, 7, 8, 9, 10)
 
@@ -199,7 +208,7 @@ fun QuietHoursSettingsCard(
                 }
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "勿擾時段",
+                        text = extra.quietHoursTitle,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
@@ -207,13 +216,13 @@ fun QuietHoursSettingsCard(
                     Text(
                         text = if (settings.quietHoursEnabled) {
                             String.format(
-                                LocalLocale.current.platformLocale,
-                                "%02d:00 – %02d:00 暫停即時得分推播",
+                                locale,
+                                extra.quietHoursActiveFormat,
                                 settings.quietStartHour,
                                 settings.quietEndHour
                             )
                         } else {
-                            "夜間睡眠期間自動靜音（支援跨午夜）"
+                            extra.quietHoursSub
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -231,44 +240,64 @@ fun QuietHoursSettingsCard(
 
             if (settings.quietHoursEnabled && enabled) {
                 Column(
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text("開始時間", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(extra.quietHoursStart, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
                         startHours.forEach { h ->
                             val selected = settings.quietStartHour == h
-                            Surface(
-                                onClick = { onUpdate { it.copy(quietStartHour = h) } },
-                                shape = CircleShape,
-                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
-                                modifier = Modifier.minimumInteractiveComponentSize()
+                            Box(
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .clip(CircleShape)
+                                    .clickable(role = Role.RadioButton) {
+                                        onUpdate { it.copy(quietStartHour = h) }
+                                    },
+                                contentAlignment = Alignment.Center
                             ) {
-                                Text(
-                                    text = String.format(LocalLocale.current.platformLocale, "%02d:00", h),
-                                    style = ClockMonoStyle,
-                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
-                                )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    modifier = Modifier.height(34.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
+                                        Text(
+                                            text = String.format(locale, "%02d:00", h),
+                                            style = ClockMonoStyle,
+                                            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
-                    Text("結束時間", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(extra.quietHoursEnd, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
                         endHours.forEach { h ->
                             val selected = settings.quietEndHour == h
-                            Surface(
-                                onClick = { onUpdate { it.copy(quietEndHour = h) } },
-                                shape = CircleShape,
-                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
-                                modifier = Modifier.minimumInteractiveComponentSize()
+                            Box(
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .clip(CircleShape)
+                                    .clickable(role = Role.RadioButton) {
+                                        onUpdate { it.copy(quietEndHour = h) }
+                                    },
+                                contentAlignment = Alignment.Center
                             ) {
-                                Text(
-                                    text = String.format(LocalLocale.current.platformLocale, "%02d:00", h),
-                                    style = ClockMonoStyle,
-                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
-                                )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    modifier = Modifier.height(34.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
+                                        Text(
+                                            text = String.format(locale, "%02d:00", h),
+                                            style = ClockMonoStyle,
+                                            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -285,7 +314,9 @@ fun ReminderLeadTimeCard(
     shape: Shape,
     onSelectMinutes: (Int) -> Unit
 ) {
-    val options = listOf(15 to "15 分鐘", 30 to "30 分鐘", 60 to "60 分鐘")
+    val extra = extraStrings
+    val locale = LocalLocale.current.platformLocale
+    val options = listOf(15, 30, 60).map { it to String.format(locale, extra.minutesOptionFormat, it) }
     val interactions = remember { List(options.size) { MutableInteractionSource() } }
     Surface(
         shape = shape,
@@ -308,12 +339,12 @@ fun ReminderLeadTimeCard(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "賽前提醒提前時間",
+                        text = extra.reminderLeadTitle,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "加入系統行事曆提醒時預設提前的通知時間",
+                        text = extra.reminderLeadSub,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -375,6 +406,7 @@ fun UnifiedTeamScheduleSheet(
     onOpenMatch: (String) -> Unit
 ) {
     val strings = appStrings
+    val extra = extraStrings
     val context = LocalContext.current
     val selectedRow = teamScheduleState.row ?: return
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -394,8 +426,9 @@ fun UnifiedTeamScheduleSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 32.dp),
+                .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Surface(
@@ -458,7 +491,7 @@ fun UnifiedTeamScheduleSheet(
                         },
                         colors = IconButtonDefaults.filledTonalIconToggleButtonColors(
                             checkedContainerColor = teamAccent,
-                            checkedContentColor = Color.White
+                            checkedContentColor = contrastOnAccent(teamAccent)
                         ),
                         modifier = Modifier.testTag("team_sheet_favorite_toggle")
                     ) {
@@ -487,24 +520,38 @@ fun UnifiedTeamScheduleSheet(
                     )
                 }
                 info != null -> {
-                    val tabTitles = listOf("即將賽程", "近期戰績", "陣容與傷兵")
+                    val tabTitles = listOf(extra.tabUpcomingSchedule, extra.tabRecentResults, extra.tabRosterInjuries)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         tabTitles.forEachIndexed { idx, label ->
                             val selected = sheetTab == idx
-                            Surface(
-                                onClick = { sheetTab = idx },
-                                shape = CircleShape,
-                                color = if (selected) teamAccent else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                modifier = Modifier.weight(1f).height(48.dp)
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .clip(CircleShape)
+                                    .clickable(role = Role.Tab) { sheetTab = idx },
+                                contentAlignment = Alignment.Center
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1
-                                    )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (selected) teamAccent else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(38.dp)
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(horizontal = 8.dp)
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (selected) contrastOnAccent(teamAccent) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -513,7 +560,7 @@ fun UnifiedTeamScheduleSheet(
                     when (sheetTab) {
                         0 -> {
                             if (info.upcomingGames.isEmpty()) {
-                                Text("目前尚無即將到來的賽程", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp))
+                                Text(extra.noUpcomingGames, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp))
                             } else {
                                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     info.upcomingGames.forEachIndexed { idx, g ->
@@ -542,13 +589,13 @@ fun UnifiedTeamScheduleSheet(
                         }
                         1 -> {
                             if (info.recentGames.isEmpty()) {
-                                Text("目前尚無近期戰績", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp))
+                                Text(extra.noRecentGames, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp))
                             } else {
                                 val formBadges = info.recentGames.take(5).filter { it.outcome.isNotBlank() }
                                 if (formBadges.isNotEmpty()) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                         Icon(Icons.Rounded.History, null, tint = teamAccent, modifier = Modifier.size(16.dp))
-                                        Text("近況走勢", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                        Text(extra.recentFormLabel, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                             formBadges.forEach { g ->
                                                 val bg = when (g.outcome) { "W" -> MaterialTheme.colorScheme.primary; "L" -> MaterialTheme.colorScheme.error; else -> MaterialTheme.colorScheme.surfaceContainerHighest }
@@ -627,8 +674,9 @@ private fun UnifiedScheduleGameRow(
                     }
                 }
                 if (onAddToCalendar != null) {
+                    val extra = extraStrings
                     IconButton(onClick = onAddToCalendar) {
-                        Icon(Icons.Rounded.Event, contentDescription = "加入行事曆提醒", tint = teamAccent, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Rounded.Event, contentDescription = extra.addToCalendarCd, tint = teamAccent, modifier = Modifier.size(20.dp))
                     }
                 }
             }

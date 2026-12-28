@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -68,7 +69,9 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -83,8 +86,10 @@ import com.example.data.model.MatchStatus
 import com.example.data.model.ShotCoordinate
 import com.example.data.model.UserMatchPick
 import com.example.ui.components.PlayerAvatar
+import com.example.ui.components.contrastOnAccent
 import com.example.ui.components.readableTeamAccent
 import com.example.ui.components.segmentedListItemShape
+import com.example.ui.i18n.extraStrings
 import com.example.ui.theme.ClockMonoStyle
 import kotlin.math.roundToInt
 
@@ -98,6 +103,7 @@ fun PredictorAndOddsCard(
     hideOdds: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val extra = extraStrings
     val hasProb = predictor.awayWinPct > 0f || predictor.homeWinPct > 0f
     val hasOdds = !hideOdds && (
         !predictor.spreadText.isNullOrBlank() ||
@@ -133,7 +139,8 @@ fun PredictorAndOddsCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f, fill = false)
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.TrendingUp,
@@ -143,24 +150,29 @@ fun PredictorAndOddsCard(
                     )
                     Text(
                         text = when {
-                            hideOdds && match.status == MatchStatus.UPCOMING -> "賽前勝率預測"
-                            hideOdds -> "模型勝率預測"
-                            match.status == MatchStatus.UPCOMING -> "賽前勝率與盤口"
-                            else -> "模型預測與盤口"
+                            hideOdds && match.status == MatchStatus.UPCOMING -> extra.pregameWinProbOnly
+                            hideOdds -> extra.modelWinProbOnly
+                            match.status == MatchStatus.UPCOMING -> extra.pregameWinOdds
+                            else -> extra.modelWinOdds
                         },
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 if (!predictor.providerName.isNullOrBlank()) {
                     Surface(
                         shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        modifier = Modifier.padding(start = 8.dp)
                     ) {
                         Text(
                             text = predictor.providerName,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                         )
                     }
@@ -178,18 +190,23 @@ fun PredictorAndOddsCard(
                             text = "${match.awayTeam.abbreviation} ${predictor.awayWinPct.roundToInt()}%",
                             style = ClockMonoStyle,
                             fontWeight = FontWeight.Bold,
-                            color = awayColor
+                            color = awayColor,
+                            maxLines = 1
                         )
                         Text(
-                            text = "預估勝率",
+                            text = extra.estWinProbLabel,
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 4.dp)
                         )
                         Text(
                             text = "${predictor.homeWinPct.roundToInt()}% ${match.homeTeam.abbreviation}",
                             style = ClockMonoStyle,
                             fontWeight = FontWeight.Bold,
-                            color = homeColor
+                            color = homeColor,
+                            maxLines = 1
                         )
                     }
                     Row(
@@ -223,17 +240,17 @@ fun PredictorAndOddsCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     predictor.spreadText?.takeIf { it.isNotBlank() }?.let { spread ->
-                        OddsPill(label = "讓分", value = spread, modifier = Modifier.weight(1f))
+                        OddsPill(label = extra.oddsSpread, value = spread, modifier = Modifier.weight(1f))
                     }
                     predictor.overUnderText?.takeIf { it.isNotBlank() }?.let { ou ->
-                        OddsPill(label = "大小分", value = ou, modifier = Modifier.weight(1f))
+                        OddsPill(label = extra.oddsOverUnder, value = ou, modifier = Modifier.weight(1f))
                     }
                     val mlText = listOfNotNull(
                         predictor.awayMoneyline?.takeIf { it.isNotBlank() },
                         predictor.homeMoneyline?.takeIf { it.isNotBlank() }
                     ).joinToString(" / ")
                     if (mlText.isNotBlank()) {
-                        OddsPill(label = "獨贏", value = mlText, modifier = Modifier.weight(1f))
+                        OddsPill(label = extra.oddsMoneyline, value = mlText, modifier = Modifier.weight(1f))
                     }
                 }
             }
@@ -280,6 +297,8 @@ fun LiveDriveTrackerCard(
     drive: DriveInfo,
     modifier: Modifier = Modifier
 ) {
+    val extra = extraStrings
+    val locale = LocalLocale.current.platformLocale
     val accent = readableTeamAccent(drive.teamColorHex, MaterialTheme.colorScheme.primary)
     val animatedYardPct by animateFloatAsState(
         targetValue = drive.yardLinePct.coerceIn(0.03f, 0.97f),
@@ -304,7 +323,8 @@ fun LiveDriveTrackerCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f, fill = false)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.SportsFootball,
@@ -313,9 +333,11 @@ fun LiveDriveTrackerCard(
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = "${drive.teamAbbr} 進攻推進追蹤",
+                        text = String.format(locale, extra.driveTrackerFormat, drive.teamAbbr),
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 if (!drive.downDistanceText.isNullOrBlank()) {
@@ -379,7 +401,7 @@ fun LiveDriveTrackerCard(
                     modifier = Modifier.weight(1f)
                 )
                 val summaryTag = listOfNotNull(
-                    "${drive.playsCount} 檔 · ${drive.yards} 碼".takeIf { drive.playsCount > 0 },
+                    String.format(locale, extra.drivePlaysYardsFormat, drive.playsCount, drive.yards).takeIf { drive.playsCount > 0 },
                     drive.timeElapsed.takeIf { it.isNotBlank() }
                 ).joinToString(" · ")
                 if (summaryTag.isNotBlank()) {
@@ -406,6 +428,8 @@ fun InteractiveWinProbCard(
     modifier: Modifier = Modifier
 ) {
     if (winProbHome.size < 2) return
+    val extra = extraStrings
+    val locale = LocalLocale.current.platformLocale
     var scrubbedIndex by remember(winProbHome.size) { mutableIntStateOf(-1) }
     val activeIdx = if (scrubbedIndex in winProbHome.indices) scrubbedIndex else winProbHome.lastIndex
     val homePct = (winProbHome[activeIdx].coerceIn(0f, 1f) * 100f).roundToInt()
@@ -441,7 +465,7 @@ fun InteractiveWinProbCard(
                         modifier = Modifier.size(15.dp)
                     )
                     Text(
-                        text = "勝率走勢",
+                        text = extra.winProbTrendTitle,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
@@ -451,7 +475,11 @@ fun InteractiveWinProbCard(
                     color = MaterialTheme.colorScheme.surfaceContainerHighest
                 ) {
                     Text(
-                        text = if (scrubbedIndex >= 0) "進度 $progressPct%" else "拖曳檢視",
+                        text = if (scrubbedIndex >= 0) {
+                            String.format(locale, extra.winProbProgressFormat, progressPct)
+                        } else {
+                            extra.dragToInspect
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
@@ -589,6 +617,8 @@ fun HeadToHeadCard(
     modifier: Modifier = Modifier
 ) {
     if (games.isEmpty()) return
+    val extra = extraStrings
+    val locale = LocalLocale.current.platformLocale
     var expanded by remember { mutableStateOf(false) }
 
     Surface(
@@ -623,9 +653,11 @@ fun HeadToHeadCard(
                         )
                         Column {
                             Text(
-                                text = "本季對戰紀錄 (${games.size} 場)",
+                                text = String.format(locale, extra.h2hTitleFormat, games.size),
                                 style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             if (!summaryText.isNullOrBlank()) {
                                 Text(
@@ -640,7 +672,7 @@ fun HeadToHeadCard(
                     }
                     Icon(
                         imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                        contentDescription = if (expanded) "收合" else "展開",
+                        contentDescription = if (expanded) extra.collapseCd else extra.expandCd,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -674,13 +706,21 @@ fun HeadToHeadCard(
                                     text = g.dateLabel,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.width(68.dp)
                                 )
                                 Text(
                                     text = "${g.awayAbbr} ${g.awayScore} : ${g.homeScore} ${g.homeAbbr}",
                                     style = ClockMonoStyle,
                                     fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(horizontal = 6.dp)
                                 )
                                 if (!g.winnerAbbr.isNullOrBlank()) {
                                     Surface(
@@ -688,15 +728,16 @@ fun HeadToHeadCard(
                                         color = winColor.copy(alpha = 0.18f)
                                     ) {
                                         Text(
-                                            text = "${g.winnerAbbr} 勝",
+                                            text = String.format(locale, extra.winnerBadgeFormat, g.winnerAbbr),
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = winColor,
+                                            maxLines = 1,
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                         )
                                     }
                                 } else {
-                                    Spacer(modifier = Modifier.width(44.dp))
+                                    Spacer(modifier = Modifier.width(52.dp))
                                 }
                             }
                         }
@@ -717,7 +758,9 @@ fun InjuriesSectionCard(
     modifier: Modifier = Modifier
 ) {
     if (injuries.isEmpty()) return
-    val grouped = remember(injuries) { injuries.groupBy { it.teamAbbr.ifBlank { "其他" } } }
+    val extra = extraStrings
+    val locale = LocalLocale.current.platformLocale
+    val grouped = remember(injuries, extra.otherGroup) { injuries.groupBy { it.teamAbbr.ifBlank { extra.otherGroup } } }
 
     Surface(
         shape = RoundedCornerShape(26.dp),
@@ -739,7 +782,7 @@ fun InjuriesSectionCard(
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
-                    text = "傷兵名單 (${injuries.size})",
+                    text = String.format(locale, extra.injuriesTitleFormat, injuries.size),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold
                 )
@@ -805,7 +848,7 @@ fun InjuriesSectionCard(
                                     color = if (isOut) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.tertiaryContainer
                                 ) {
                                     Text(
-                                        text = entry.status.ifBlank { "觀察" },
+                                        text = entry.status.ifBlank { extra.statusQuestionable },
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = if (isOut) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onTertiaryContainer,
@@ -833,6 +876,8 @@ fun LineupsSectionCard(
     modifier: Modifier = Modifier
 ) {
     if (awayLineup.isEmpty() && homeLineup.isEmpty()) return
+    val extra = extraStrings
+    val locale = LocalLocale.current.platformLocale
     var selectedSide by remember { mutableIntStateOf(if (awayLineup.isNotEmpty()) 0 else 1) }
     val activePlayers = if (selectedSide == 0) awayLineup else homeLineup
     val activeAccent = if (selectedSide == 0) awayColor else homeColor
@@ -861,7 +906,7 @@ fun LineupsSectionCard(
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
-                    text = "先發與陣容名單",
+                    text = extra.lineupsTitle,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold
                 )
@@ -884,7 +929,7 @@ fun LineupsSectionCard(
                                 else ButtonGroupDefaults.connectedTrailingButtonShapes(),
                                 colors = ToggleButtonDefaults.colors(
                                     checkedContainerColor = accent,
-                                    checkedContentColor = Color.White,
+                                    checkedContentColor = contrastOnAccent(accent),
                                     containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                                 ),
@@ -911,7 +956,7 @@ fun LineupsSectionCard(
 
             if (activePlayers.isEmpty()) {
                 Text(
-                    text = "目前尚無該隊陣容資料",
+                    text = extra.noTeamLineupYet,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = 8.dp)
@@ -919,7 +964,7 @@ fun LineupsSectionCard(
             } else {
                 if (starters.isNotEmpty()) {
                     Text(
-                        text = "先發 (${starters.size})",
+                        text = String.format(locale, extra.startersFormat, starters.size),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = activeAccent,
@@ -933,7 +978,7 @@ fun LineupsSectionCard(
                 }
                 if (bench.isNotEmpty()) {
                     Text(
-                        text = "替補",
+                        text = extra.benchLabel,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1017,6 +1062,7 @@ fun ShotChartCanvasCard(
     modifier: Modifier = Modifier
 ) {
     if (shots.isEmpty()) return
+    val extra = extraStrings
     var teamFilter by remember { mutableIntStateOf(0) } // 0=all, 1=away, 2=home
     val filtered = remember(shots, teamFilter) {
         when (teamFilter) {
@@ -1055,7 +1101,7 @@ fun ShotChartCanvasCard(
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = "投籃分布圖",
+                        text = extra.shotChartTitle,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
@@ -1072,25 +1118,32 @@ fun ShotChartCanvasCard(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                val options = listOf("全部" to MaterialTheme.colorScheme.primary, awayAbbr to awayColor, homeAbbr to homeColor)
+                val options = listOf(extra.shotChartAll to MaterialTheme.colorScheme.primary, awayAbbr to awayColor, homeAbbr to homeColor)
                 options.forEachIndexed { idx, (label, accent) ->
                     val active = teamFilter == idx
-                    Surface(
-                        onClick = { teamFilter = idx },
-                        shape = CircleShape,
-                        color = if (active) accent else accent.copy(alpha = 0.14f),
-                        modifier = Modifier.minimumInteractiveComponentSize()
+                    Box(
+                        modifier = Modifier
+                            .height(48.dp)
+                            .clip(CircleShape)
+                            .clickable(role = Role.Tab) { teamFilter = idx },
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                        Surface(
+                            shape = CircleShape,
+                            color = if (active) accent else accent.copy(alpha = 0.14f),
+                            modifier = Modifier.height(34.dp)
                         ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = if (active) Color.White else accent
-                            )
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 14.dp)
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (active) contrastOnAccent(accent) else accent
+                                )
+                            }
                         }
                     }
                 }
@@ -1171,13 +1224,13 @@ fun ShotChartCanvasCard(
             ) {
                 Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface))
                 Spacer(modifier = Modifier.width(5.dp))
-                Text("命中", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(extra.shotMadeLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(modifier = Modifier.width(16.dp))
                 Canvas(modifier = Modifier.size(9.dp)) {
                     drawCircle(color = Color.Gray, style = Stroke(width = 2.dp.toPx()))
                 }
                 Spacer(modifier = Modifier.width(5.dp))
-                Text("未中", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(extra.shotMissedLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(modifier = Modifier.width(16.dp))
                 Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(awayColor))
                 Spacer(modifier = Modifier.width(4.dp))

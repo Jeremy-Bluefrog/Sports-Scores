@@ -35,6 +35,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -113,7 +114,9 @@ import com.example.ui.components.SettingsActionButton
 import com.example.ui.components.leagueIcon
 import com.example.ui.components.readableTeamAccent
 import com.example.ui.components.segmentedListItemShape
+import androidx.compose.ui.semantics.Role
 import com.example.ui.i18n.appStrings
+import com.example.ui.i18n.extraStrings
 import com.example.ui.i18n.localizedDisplayName
 import com.example.ui.theme.ClockMonoStyle
 import com.example.ui.viewmodel.StandingsNewsUiState
@@ -305,7 +308,7 @@ fun StandingsNewsScreen(
                     }
                     when (sortMode) {
                         1 -> base.sortedByDescending { it.wins.toIntOrNull() ?: 0 }
-                        2 -> base.sortedByDescending { it.pointsOrPct.toFloatOrNull() ?: 0f }
+                        2 -> base.sortedByDescending { it.pointsOrPct.replace("%", "").trim().toFloatOrNull() ?: 0f }
                         else -> base.sortedBy { it.rank }
                     }
                 }
@@ -392,6 +395,7 @@ fun StandingsNewsScreen(
                     }
 
                     item(key = "standings_search_and_filter") {
+                        val extra = extraStrings
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -399,7 +403,7 @@ fun StandingsNewsScreen(
                         ) {
                             BorderlessSearchField(
                                 query = searchQuery,
-                                placeholder = "搜尋球隊...",
+                                placeholder = extra.searchTeamsHint,
                                 onQueryChange = { searchQuery = it },
                                 testTag = "standings_search_input",
                                 modifier = Modifier.weight(1f)
@@ -422,9 +426,10 @@ fun StandingsNewsScreen(
                                         modifier = Modifier.size(15.dp)
                                     )
                                     Text(
-                                        text = "僅愛隊",
+                                        text = extra.favoritesOnly,
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
                                         color = if (favoritesOnly) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
@@ -445,40 +450,89 @@ fun StandingsNewsScreen(
                     }
 
                     item(key = "zone_legend", contentType = "legend") {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                        val extra = extraStrings
+                        val sortChips = listOf(
+                            0 to "#",
+                            1 to strings.tableWins,
+                            2 to if (activeGroup.isSoccerTable) strings.tablePts else strings.tableWinPct
+                        )
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Box(Modifier.size(width = 10.dp, height = 4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
-                                Text("前 4 領先區", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.horizontalScroll(rememberScrollState())
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Box(Modifier.size(width = 10.dp, height = 4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
+                                    Text(extra.topZoneLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Box(Modifier.size(width = 10.dp, height = 4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.7f)))
+                                    Text(extra.midZoneLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                }
+                                Text(extra.tapColumnSortHint, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f), maxLines = 1)
                             }
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Box(Modifier.size(width = 10.dp, height = 4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.7f)))
-                                Text("第 5–6 追擊區", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                sortChips.forEach { (mode, label) ->
+                                    val selectedSort = sortMode == mode
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .clip(CircleShape)
+                                            .clickable(role = Role.Tab) {
+                                                sortMode = if (sortMode == mode) 0 else mode
+                                            }
+                                            .testTag("standings_sort_chip_$mode")
+                                    ) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = if (selectedSort) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            modifier = Modifier.height(30.dp)
+                                        ) {
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier.padding(horizontal = 12.dp)
+                                            ) {
+                                                Text(
+                                                    text = if (selectedSort) "$label ▼" else label,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = if (selectedSort) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (selectedSort) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
-                            Text("點欄位排序", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f))
                         }
                     }
 
                     item(key = "table_header") {
                         StandingTableHeader(
                             isSoccer = activeGroup.isSoccerTable,
-                            sortMode = sortMode,
-                            onChangeSort = { mode -> sortMode = if (sortMode == mode) 0 else mode }
+                            sortMode = sortMode
                         )
                     }
 
                     if (filteredRows.isEmpty()) {
                         item(key = "empty_filtered_standings") {
+                            val extra = extraStrings
+                            val emptyLocale = LocalLocale.current.platformLocale
                             Surface(
                                 shape = RoundedCornerShape(24.dp),
                                 color = MaterialTheme.colorScheme.surfaceContainer,
                                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
                             ) {
                                 Text(
-                                    text = if (favoritesOnly) "此聯盟尚無已追蹤的喜愛球隊" else "找不到符合「$searchQuery」的球隊",
+                                    text = if (favoritesOnly) extra.noFavTeamsInLeague else String.format(emptyLocale, extra.noMatchingTeamFormat, searchQuery),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center,
@@ -568,8 +622,10 @@ fun StandingsNewsScreen(
                 )
             }
 
-            val subTabs = remember(showRankingsTab) {
-                if (showRankingsTab) listOf("戰績榜", "數據王", "排名榜") else listOf("戰績榜", "數據王")
+            val extra = extraStrings
+            val subTabs = remember(showRankingsTab, extra) {
+                if (showRankingsTab) listOf(extra.subtabStandings, extra.subtabLeaders, extra.subtabRankings)
+                else listOf(extra.subtabStandings, extra.subtabLeaders)
             }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -577,24 +633,34 @@ fun StandingsNewsScreen(
                     .fillMaxWidth()
                     .widthIn(max = 760.dp)
                     .align(Alignment.CenterHorizontally)
+                    .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp)
-                    .padding(bottom = 8.dp)
+                    .padding(bottom = 2.dp)
             ) {
                 subTabs.forEachIndexed { idx, label ->
                     val active = selectedSubTab == idx
-                    Surface(
-                        onClick = { selectedSubTab = idx },
-                        shape = CircleShape,
-                        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier.minimumInteractiveComponentSize().testTag("standings_subtab_$idx")
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .height(48.dp)
+                            .clip(CircleShape)
+                            .clickable(role = Role.Tab) { selectedSubTab = idx }
+                            .testTag("standings_subtab_$idx")
                     ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        Surface(
+                            shape = CircleShape,
+                            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.height(34.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 14.dp)) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
@@ -801,8 +867,7 @@ private fun PodiumSlot(
 @Composable
 private fun StandingTableHeader(
     isSoccer: Boolean,
-    sortMode: Int = 0,
-    onChangeSort: (Int) -> Unit = {}
+    sortMode: Int = 0
 ) {
     val strings = appStrings
     Row(
@@ -815,24 +880,30 @@ private fun StandingTableHeader(
             text = if (sortMode == 0) "#▼" else "#",
             style = MaterialTheme.typography.labelSmall,
             color = if (sortMode == 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(28.dp).minimumInteractiveComponentSize().clickable { onChangeSort(0) }
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.width(28.dp)
         )
-        Text(strings.tableTeam, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        Text(strings.tableTeam, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, modifier = Modifier.weight(1f))
         if (isSoccer) {
-            Text(strings.tablePlayed, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.width(30.dp))
+            Text(strings.tablePlayed, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.width(30.dp))
             Text(
                 text = if (sortMode == 1) "${strings.tableWins}▼/${strings.tableDraws}/${strings.tableLosses}" else "${strings.tableWins}/${strings.tableDraws}/${strings.tableLosses}",
                 style = MaterialTheme.typography.labelSmall,
                 color = if (sortMode == 1) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.width(68.dp).minimumInteractiveComponentSize().clickable { onChangeSort(1) }
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.width(68.dp)
             )
             Text(
                 text = if (sortMode == 2) "${strings.tablePts}▼" else strings.tablePts,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
+                color = if (sortMode == 2) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.End,
-                modifier = Modifier.width(54.dp).minimumInteractiveComponentSize().clickable { onChangeSort(2) }
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.width(54.dp)
             )
         } else {
             Text(
@@ -840,17 +911,21 @@ private fun StandingTableHeader(
                 style = MaterialTheme.typography.labelSmall,
                 color = if (sortMode == 1) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.width(36.dp).minimumInteractiveComponentSize().clickable { onChangeSort(1) }
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.width(34.dp)
             )
-            Text(strings.tableLosses, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.width(32.dp))
+            Text(strings.tableLosses, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.width(34.dp))
             Text(
                 text = if (sortMode == 2) "${strings.tableWinPct}▼" else strings.tableWinPct,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
+                color = if (sortMode == 2) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.End,
-                modifier = Modifier.width(54.dp).minimumInteractiveComponentSize().clickable { onChangeSort(2) }
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.width(54.dp)
             )
-            Text("STRK", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.width(44.dp).padding(end = 6.dp))
+            Text("STRK", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.width(46.dp).padding(end = 4.dp))
         }
     }
 }
@@ -905,7 +980,7 @@ private fun StandingRowItem(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (row.rank == 1) {
-                    Box(modifier = Modifier.width(26.dp), contentAlignment = Alignment.CenterStart) {
+                    Box(modifier = Modifier.width(28.dp), contentAlignment = Alignment.CenterStart) {
                         Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary) {
                             Text(
                                 text = "1",
@@ -920,7 +995,7 @@ private fun StandingRowItem(
                         text = "${row.rank}",
                         style = ClockMonoStyle,
                         color = if (isTopZone) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.width(26.dp)
+                        modifier = Modifier.width(28.dp)
                     )
                 }
                 Row(
@@ -978,16 +1053,16 @@ private fun StandingRowItem(
                 }
                 if (isSoccer) {
                     Text(row.played, style = ClockMonoStyle, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.width(30.dp))
-                    Text("${row.wins}/${row.draws}/${row.losses}", style = ClockMonoStyle, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center, modifier = Modifier.width(66.dp))
-                    Text(row.pointsOrPct, style = ClockMonoStyle, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.End, modifier = Modifier.width(52.dp))
+                    Text("${row.wins}/${row.draws}/${row.losses}", style = ClockMonoStyle, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.width(68.dp))
+                    Text(row.pointsOrPct, style = ClockMonoStyle, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.width(54.dp))
                 } else {
-                    Text(row.wins, style = ClockMonoStyle, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center, modifier = Modifier.width(32.dp))
-                    Text(row.losses, style = ClockMonoStyle, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.width(32.dp))
-                    Text(row.pointsOrPct, style = ClockMonoStyle, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.End, modifier = Modifier.width(52.dp))
+                    Text(row.wins, style = ClockMonoStyle, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.width(34.dp))
+                    Text(row.losses, style = ClockMonoStyle, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.width(34.dp))
+                    Text(row.pointsOrPct, style = ClockMonoStyle, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.width(54.dp))
                     val isWinStreak = row.streak.startsWith("W")
                     Box(
                         modifier = Modifier
-                            .width(44.dp)
+                            .width(46.dp)
                             .clip(CircleShape)
                             .background(
                                 if (isWinStreak) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)

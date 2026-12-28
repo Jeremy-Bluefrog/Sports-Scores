@@ -47,6 +47,8 @@ import com.example.data.model.LineupPlayer
 import com.example.data.model.TeamRankingEntry
 import com.example.ui.components.PlayerAvatar
 import com.example.ui.components.segmentedListItemShape
+import androidx.compose.ui.platform.LocalLocale
+import com.example.ui.i18n.extraStrings
 import com.example.ui.theme.ClockMonoStyle
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
@@ -103,8 +105,9 @@ fun LeagueLeadersView(
                             )
                         }
                     }
+                    val extra = extraStrings
                     Text(
-                        text = "此聯盟目前尚無本季數據王資料",
+                        text = extra.noLeadersForLeague,
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
@@ -114,7 +117,7 @@ fun LeagueLeadersView(
                         shapes = ButtonDefaults.shapes(),
                         modifier = Modifier.height(48.dp)
                     ) {
-                        Text("重新載入")
+                        Text(extra.reloadAction)
                     }
                 }
             }
@@ -284,8 +287,9 @@ fun RankingsView(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.padding(horizontal = 32.dp)
                 ) {
+                    val extra = extraStrings
                     Text(
-                        text = "此聯盟目前無排名榜資料",
+                        text = extra.noRankingsForLeague,
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
@@ -295,7 +299,7 @@ fun RankingsView(
                         shapes = ButtonDefaults.shapes(),
                         modifier = Modifier.height(48.dp)
                     ) {
-                        Text("重新載入")
+                        Text(extra.reloadAction)
                     }
                 }
             }
@@ -428,9 +432,11 @@ fun TeamRosterAndInjuriesSection(
     injuries: List<InjuryEntry>,
     teamAccent: Color
 ) {
+    val extra = extraStrings
+    val locale = LocalLocale.current.platformLocale
     if (players.isEmpty() && injuries.isEmpty()) {
         Text(
-            text = "目前尚無陣容或傷兵資料",
+            text = extra.noRosterOrInjuries,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -454,7 +460,7 @@ fun TeamRosterAndInjuriesSection(
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = "傷兵名單 (${injuries.size})",
+                        text = String.format(locale, extra.injuriesTitleFormat, injuries.size),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
@@ -505,7 +511,7 @@ fun TeamRosterAndInjuriesSection(
                                 color = if (isOut) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.tertiaryContainer
                             ) {
                                 Text(
-                                    text = inj.status.ifBlank { "觀察" },
+                                    text = inj.status.ifBlank { extra.statusQuestionable },
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isOut) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onTertiaryContainer,
@@ -531,7 +537,7 @@ fun TeamRosterAndInjuriesSection(
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = "球隊陣容 (${players.size})",
+                        text = String.format(locale, extra.rosterTitleFormat, players.size),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )

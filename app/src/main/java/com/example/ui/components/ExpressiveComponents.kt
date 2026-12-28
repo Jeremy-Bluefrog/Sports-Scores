@@ -160,6 +160,11 @@ fun readableTeamAccent(hex: String?, fallback: Color): Color {
     }
 }
 
+fun contrastOnAccent(accent: Color): Color {
+    val lum = accent.red * 0.299f + accent.green * 0.587f + accent.blue * 0.114f
+    return if (lum > 0.56f) Color(0xFF101318) else Color.White
+}
+
 @Composable
 fun TeamLogoBadge(
     team: TeamInfo,
@@ -452,7 +457,8 @@ fun LeagueFilterRow(
     showFollowedChip: Boolean = false,
     followedSelected: Boolean = false,
     followedCount: Int = 0,
-    onToggleFollowedOnly: () -> Unit = {}
+    onToggleFollowedOnly: () -> Unit = {},
+    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp)
 ) {
     val strings = appStrings
     val liveColor = MaterialTheme.colorScheme.error
@@ -486,7 +492,7 @@ fun LeagueFilterRow(
     LazyRow(
         state = rowState,
         modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 16.dp),
+        contentPadding = contentPadding,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (showFollowedChip) {
@@ -675,7 +681,7 @@ fun FeaturedLiveHeroCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(end = 40.dp),
+                        .padding(end = 50.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -700,7 +706,8 @@ fun FeaturedLiveHeroCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                 }
 
@@ -975,7 +982,7 @@ fun MatchScoreCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(end = 36.dp)
+                        .padding(end = 44.dp)
                 ) {
                     if (isLive) {
                         PulsingLiveDot(size = 6.dp, color = liveColor)
@@ -1017,7 +1024,8 @@ fun MatchScoreCard(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f),
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                     }
                     if (match.hasHighlights) {
@@ -1179,7 +1187,9 @@ private fun TeamScoreLine(
                         text = team.record,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.58f),
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(0.45f, fill = false)
                     )
                 }
             }
@@ -1192,7 +1202,7 @@ private fun TeamScoreLine(
             ) {
                 if (showLinescores && team.linescores.isNotEmpty()) {
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        team.linescores.takeLast(5).forEach { setScore ->
+                        team.linescores.takeLast(4).forEach { setScore ->
                             Text(
                                 text = setScore,
                                 style = MaterialTheme.typography.labelSmall,
