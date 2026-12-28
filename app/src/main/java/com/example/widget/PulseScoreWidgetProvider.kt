@@ -6,9 +6,10 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
 import android.view.View
 import android.widget.RemoteViews
+import androidx.core.content.edit
+import androidx.core.graphics.toColorInt
 import com.example.MainActivity
 import com.example.R
 import com.example.data.model.FavoriteTeam
@@ -76,11 +77,10 @@ class PulseScoreWidgetProvider : AppWidgetProvider() {
                 )
             }
 
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .edit()
-                .putString(KEY_ROWS, arr.toString())
-                .putString(KEY_UPDATED, updatedLabel.ifBlank { "即時" })
-                .apply()
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                putString(KEY_ROWS, arr.toString())
+                putString(KEY_UPDATED, updatedLabel.ifBlank { "即時" })
+            }
 
             refreshAllWidgets(context)
         }
@@ -150,7 +150,7 @@ class PulseScoreWidgetProvider : AppWidgetProvider() {
                         val isLive = obj.optBoolean("isLive", false)
                         views.setTextColor(
                             statusId,
-                            if (isLive) Color.parseColor("#FFFF3B5C") else Color.parseColor("#FF94A3B8")
+                            if (isLive) "#FFFF3B5C".toColorInt() else "#FF94A3B8".toColorInt()
                         )
                         val matchId = obj.optString("id")
                         val rowIntent = Intent(context, MainActivity::class.java).apply {

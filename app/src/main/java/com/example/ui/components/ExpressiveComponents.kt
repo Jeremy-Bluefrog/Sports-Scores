@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.core.graphics.toColorInt
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateFloatAsState
@@ -8,6 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -140,7 +142,7 @@ fun parseTeamAccent(hex: String?, fallback: Color): Color {
     if (hex.isNullOrBlank()) return fallback
     val key = hex.trimStart('#').uppercase()
     teamAccentCache[key]?.let { return it }
-    val parsed = runCatching { Color(android.graphics.Color.parseColor("#$key")) }.getOrNull() ?: return fallback
+    val parsed = runCatching { Color("#$key".toColorInt()) }.getOrNull() ?: return fallback
     if (teamAccentCache.size < 256) teamAccentCache[key] = parsed
     return parsed
 }
@@ -589,7 +591,7 @@ fun LeagueFilterRow(
                     selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
                     selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary
                 ),
-                modifier = Modifier.height(42.dp).testTag("league_chip_${league.id}")
+                modifier = Modifier.testTag("league_chip_${league.id}")
             )
         }
     }
@@ -638,6 +640,16 @@ fun FeaturedLiveHeroCard(
             .testTag("featured_hero_card_${match.id}"),
         shape = RoundedCornerShape(28.dp),
         color = surfaceBase,
+        border = BorderStroke(
+            width = 1.dp,
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    awayColor.copy(alpha = 0.28f),
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f),
+                    homeColor.copy(alpha = 0.28f)
+                )
+            )
+        ),
         tonalElevation = 0.dp
     ) {
         Box(

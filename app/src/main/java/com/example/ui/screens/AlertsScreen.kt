@@ -95,6 +95,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -111,6 +112,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -200,7 +202,7 @@ fun AlertsScreen(
     var showLanguageSheet by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
     var isClearingCache by remember { mutableStateOf(false) }
-    var cacheSizeBytes by remember { mutableStateOf(0L) }
+    var cacheSizeBytes by remember { mutableLongStateOf(0L) }
     val coroutineScope = rememberCoroutineScope()
 
     val systemNotifAllowed = remember(context, permissionGranted, settings.notificationsEnabled) {
@@ -440,7 +442,7 @@ fun AlertsScreen(
                     }
                     val interactions = remember { List(themeModes.size) { MutableInteractionSource() } }
                     Surface(
-                        shape = segmentedListItemShape(0, 6),
+                        shape = segmentedListItemShape(0, 5),
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -547,26 +549,13 @@ fun AlertsScreen(
                     }
                 }
 
-                item(key = "pref_dynamic_color") {
-                    SettingsSwitchCard(
-                        icon = Icons.Rounded.Palette,
-                        title = strings.dynamicColor,
-                        subtitle = "依據系統桌布自動套用 Material You 配色",
-                        checked = settings.dynamicColor,
-                        shape = segmentedListItemShape(1, 6),
-                        onCheckedChange = { checked ->
-                            onUpdateSettings { it.copy(dynamicColor = checked) }
-                        }
-                    )
-                }
-
                 item(key = "pref_hide_spoilers") {
                     SettingsSwitchCard(
                         icon = Icons.Rounded.VisibilityOff,
                         title = "防雷隱藏賽果",
                         subtitle = "首頁隱藏進行中與已結束比賽的比分與單節分數",
                         checked = settings.hideSpoilers,
-                        shape = segmentedListItemShape(2, 6),
+                        shape = segmentedListItemShape(1, 5),
                         onCheckedChange = { checked ->
                             onUpdateSettings { it.copy(hideSpoilers = checked) }
                         }
@@ -579,7 +568,7 @@ fun AlertsScreen(
                         title = "隱藏賭盤與賠率",
                         subtitle = "隱藏賽事卡片與戰報中的讓分、大小分與獨贏賠率",
                         checked = settings.hideOdds,
-                        shape = segmentedListItemShape(3, 6),
+                        shape = segmentedListItemShape(2, 5),
                         onCheckedChange = { checked ->
                             onUpdateSettings { it.copy(hideOdds = checked) }
                         }
@@ -592,7 +581,7 @@ fun AlertsScreen(
                         title = "觸覺震動回饋",
                         subtitle = "切換分頁、篩選與點擊按鈕時提供細緻震動",
                         checked = settings.hapticsEnabled,
-                        shape = segmentedListItemShape(4, 6),
+                        shape = segmentedListItemShape(3, 5),
                         onCheckedChange = { checked ->
                             onUpdateSettings { it.copy(hapticsEnabled = checked) }
                         }
@@ -604,7 +593,7 @@ fun AlertsScreen(
                         icon = Icons.Rounded.Language,
                         title = strings.languageSectionTitle,
                         subtitle = currentLangLabel,
-                        shape = segmentedListItemShape(5, 6),
+                        shape = segmentedListItemShape(4, 5),
                         onClick = { showLanguageSheet = true }
                     )
                 }
@@ -1190,7 +1179,7 @@ fun AlertsScreen(
                                         color = MaterialTheme.colorScheme.errorContainer
                                     ) {
                                         Text(
-                                            text = String.format(Locale.getDefault(), strings.unreadFormat, unreadLogCount),
+                                            text = String.format(LocalLocale.current.platformLocale, strings.unreadFormat, unreadLogCount),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onErrorContainer,
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
@@ -1405,7 +1394,7 @@ fun AlertsScreen(
                         )
                         Text(
                             text = String.format(
-                                Locale.getDefault(),
+                                LocalLocale.current.platformLocale,
                                 strings.followedAndLogsSummaryFormat,
                                 followedMatches.size,
                                 logs.size
@@ -1558,7 +1547,7 @@ fun AlertsScreen(
             },
             text = {
                 Text(
-                    text = "這將重設主題模式、動態色彩、防雷隱藏、觸覺回饋、語言、推播通知與自動同步頻率，不會移除你已追蹤的賽事或喜愛球隊。",
+                    text = "這將重設主題模式、防雷隱藏、觸覺回饋、語言、推播通知與自動同步頻率，不會移除你已追蹤的賽事或喜愛球隊。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

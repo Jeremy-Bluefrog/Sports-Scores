@@ -2,9 +2,6 @@ package com.example.ui.components
 
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
-import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Spring
@@ -14,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -28,57 +24,6 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
-
-enum class MatchSharedElementPart {
-    CARD,
-    AWAY_LOGO,
-    HOME_LOGO
-}
-
-data class MatchSharedElementKey(
-    val matchId: String,
-    val part: MatchSharedElementPart
-)
-
-@OptIn(ExperimentalSharedTransitionApi::class)
-val LocalSharedTransitionScope = compositionLocalOf<SharedTransitionScope?> { null }
-
-val LocalAnimatedVisibilityScope = compositionLocalOf<AnimatedVisibilityScope?> { null }
-
-@OptIn(ExperimentalSharedTransitionApi::class)
-@Composable
-fun Modifier.sharedMatchBounds(key: MatchSharedElementKey): Modifier {
-    val sharedScope = LocalSharedTransitionScope.current
-    val animatedScope = LocalAnimatedVisibilityScope.current
-    return if (sharedScope != null && animatedScope != null) {
-        with(sharedScope) {
-            this@sharedMatchBounds.sharedBounds(
-                sharedContentState = rememberSharedContentState(key = key),
-                animatedVisibilityScope = animatedScope,
-                resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds()
-            )
-        }
-    } else {
-        this
-    }
-}
-
-@OptIn(ExperimentalSharedTransitionApi::class)
-@Composable
-fun Modifier.sharedMatchElement(key: MatchSharedElementKey): Modifier {
-    val sharedScope = LocalSharedTransitionScope.current
-    val animatedScope = LocalAnimatedVisibilityScope.current
-    return if (sharedScope != null && animatedScope != null) {
-        with(sharedScope) {
-            this@sharedMatchElement.sharedElement(
-                sharedContentState = rememberSharedContentState(key = key),
-                animatedVisibilityScope = animatedScope
-            )
-        }
-    } else {
-        this
-    }
-}
 
 /**
  * Standard decelerate curve recommended for Android Predictive Back progress interpolation.

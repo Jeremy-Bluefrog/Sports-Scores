@@ -4,6 +4,7 @@ import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
 import android.content.Intent
 import android.net.Uri
+import androidx.core.net.toUri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
@@ -87,6 +88,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -505,7 +507,7 @@ fun NewsScreen(
                                                 onPlayVideo(video)
                                             } else if (!video.externalUrl.isNullOrBlank()) {
                                                 runCatching {
-                                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(video.externalUrl)))
+                                                    context.startActivity(Intent(Intent.ACTION_VIEW, video.externalUrl.toUri()))
                                                 }
                                             }
                                         }
@@ -532,7 +534,7 @@ fun NewsScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = String.format(Locale.getDefault(), strings.newsCountFormat, restNews.size),
+                                    text = String.format(LocalLocale.current.platformLocale, strings.newsCountFormat, restNews.size),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -590,9 +592,9 @@ fun NewsScreen(
                     )
                     Text(
                         text = if (state.selectedNewsLeague == SportLeague.ALL) {
-                            String.format(Locale.getDefault(), strings.newsSubtitleAllFormat, SportLeague.activeCategories.size)
+                            String.format(LocalLocale.current.platformLocale, strings.newsSubtitleAllFormat, SportLeague.activeCategories.size)
                         } else {
-                            String.format(Locale.getDefault(), strings.newsSubtitleLeagueFormat, state.selectedNewsLeague.localizedDisplayName(strings.language))
+                            String.format(LocalLocale.current.platformLocale, strings.newsSubtitleLeagueFormat, state.selectedNewsLeague.localizedDisplayName(strings.language))
                         },
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -837,9 +839,9 @@ fun NewsScreen(
                     ) {
                         val attribution = if (!translation.detectedSourceLang.isNullOrBlank()) {
                             String.format(
-                                Locale.getDefault(),
+                                LocalLocale.current.platformLocale,
                                 strings.googleTranslateAttributionFormat,
-                                translation.detectedSourceLang.uppercase(),
+                                translation.detectedSourceLang.uppercase(Locale.ROOT),
                                 strings.language.nativeLabel
                             )
                         } else {
@@ -881,7 +883,7 @@ fun NewsScreen(
                     Button(
                         onClick = {
                             runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(article.articleUrl)))
+                                context.startActivity(Intent(Intent.ACTION_VIEW, article.articleUrl.toUri()))
                             }
                         },
                         shapes = ButtonDefaults.shapes(),
@@ -897,7 +899,7 @@ fun NewsScreen(
                         onClick = {
                             val translateUrl = "https://translate.google.com/translate?sl=auto&tl=${Uri.encode(targetLangCode)}&u=${Uri.encode(article.articleUrl)}"
                             runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(translateUrl)))
+                                context.startActivity(Intent(Intent.ACTION_VIEW, translateUrl.toUri()))
                             }
                         },
                         shapes = ButtonDefaults.shapes(),
@@ -916,7 +918,7 @@ fun NewsScreen(
                             val textQuery = listOf(article.headline, article.description).filter { it.isNotBlank() }.joinToString("\n\n")
                             val translateUrl = "https://translate.google.com/?sl=auto&tl=${Uri.encode(targetLangCode)}&text=${Uri.encode(textQuery)}&op=translate"
                             runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(translateUrl)))
+                                context.startActivity(Intent(Intent.ACTION_VIEW, translateUrl.toUri()))
                             }
                         },
                         shapes = ButtonDefaults.shapes(),
@@ -1024,7 +1026,7 @@ private fun HighlightClipCard(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = video.leagueName.uppercase(Locale.getDefault()),
+                    text = video.leagueName.uppercase(LocalLocale.current.platformLocale),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.4.sp,

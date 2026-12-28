@@ -16,25 +16,6 @@ val GoogleSansFlexFamily = FontFamily(
     Font(R.font.google_sans_flex_extrabold, FontWeight.ExtraBold)
 )
 
-val BarlowCondensedFamily = FontFamily(
-    Font(R.font.barlow_condensed, FontWeight.Normal),
-    Font(R.font.barlow_condensed, FontWeight.Bold),
-    Font(R.font.barlow_condensed, FontWeight.ExtraBold)
-)
-
-val SpaceGroteskFamily = FontFamily(
-    Font(R.font.space_grotesk, FontWeight.Normal),
-    Font(R.font.space_grotesk, FontWeight.Medium),
-    Font(R.font.space_grotesk, FontWeight.SemiBold),
-    Font(R.font.space_grotesk, FontWeight.Bold)
-)
-
-val JetBrainsMonoFamily = FontFamily(
-    Font(R.font.jetbrains_mono, FontWeight.Normal),
-    Font(R.font.jetbrains_mono, FontWeight.Medium),
-    Font(R.font.jetbrains_mono, FontWeight.Bold)
-)
-
 val PulseSportTypography = Typography(
     displayLarge = TextStyle(
         fontFamily = GoogleSansFlexFamily,

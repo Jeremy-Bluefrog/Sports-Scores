@@ -1,30 +1,16 @@
 <resources>
     <string name="app_name">Sports Scores</string>
-    <string name="nav_scores">速報</string>
-    <string name="nav_standings">順位表</string>
-    <string name="nav_news">ニュース</string>
-    <string name="nav_alerts">設定</string>
 
     <string name="channel_scores_name">ライブスコア通知</string>
     <string name="channel_scores_desc">得点、リード交代、試合終了スコアを通知します</string>
     <string name="channel_reminders_name">試合開始リマインダー</string>
     <string name="channel_reminders_desc">フォロー中の試合開始前にお知らせします</string>
 
-    <string name="status_live">LIVE</string>
-    <string name="status_upcoming">試合前</string>
-    <string name="status_final">終了</string>
-
-    <string name="cd_search">試合やチームを検索</string>
-    <string name="cd_refresh">スコアを更新</string>
-    <string name="cd_settings">設定と通知</string>
-    <string name="cd_back">戻る</string>
-    <string name="cd_favorite">フォロー</string>
-    <string name="cd_alert_toggle">ライブ通知を切り替え</string>
-    <string name="cd_share_match">スコアを共有</string>
-    <string name="cd_open_official">公式配信を開く</string>
-    <string name="cd_hero_stadium">ナイタースタジアム背景</string>
-    <string name="cd_stream_backdrop">スタジオ背景</string>
     <string name="cd_empty_alerts">通知履歴なしイラスト</string>
     <string name="cd_news_thumbnail">ニュースサムネイル</string>
     <string name="cd_team_logo">チームロゴ</string>
+
+    <string name="widget_scores_desc">ホーム画面でお気に入りチームや注目試合の速報を確認できます</string>
+    <string name="widget_live_tag">速報</string>
+    <string name="widget_empty_text">Sports Scores を開いて本日の試合スコアを同期</string>
 </resources>

@@ -4,20 +4,26 @@ import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,6 +56,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.Close
@@ -112,6 +119,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -312,6 +320,9 @@ fun ScoresScreen(
     val isScrolled by remember {
         derivedStateOf { mainListState.firstVisibleItemIndex > 0 || mainListState.firstVisibleItemScrollOffset > 12 }
     }
+    val showScrollToTop by remember {
+        derivedStateOf { mainListState.firstVisibleItemIndex >= 4 }
+    }
     val showFeaturedCarousel = !state.showFollowedOnly &&
         state.selectedLeague == SportLeague.ALL &&
         state.selectedStatusFilter == null &&
@@ -418,22 +429,61 @@ fun ScoresScreen(
                             .padding(start = 16.dp, top = 2.dp, bottom = 2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val toggleInteraction = remember { MutableInteractionSource() }
+                        val togglePressed by toggleInteraction.collectIsPressedAsState()
+                        val toggleScale by animateFloatAsState(
+                            targetValue = if (togglePressed) 0.91f else 1f,
+                            animationSpec = searchMotionScheme.fastSpatialSpec(),
+                            label = "sports_toggle_scale"
+                        )
+                        val toggleIconRotation by animateFloatAsState(
+                            targetValue = if (showSportsSheet) 90f else 0f,
+                            animationSpec = searchMotionScheme.fastSpatialSpec(),
+                            label = "sports_toggle_icon_rot"
+                        )
+                        val toggleBg by animateColorAsState(
+                            targetValue = if (hasCustomFilter || showSportsSheet) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
+                            animationSpec = searchMotionScheme.fastEffectsSpec(),
+                            label = "sports_toggle_bg"
+                        )
+                        val toggleFg by animateColorAsState(
+                            targetValue = if (hasCustomFilter || showSportsSheet) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            animationSpec = searchMotionScheme.fastEffectsSpec(),
+                            label = "sports_toggle_fg"
+                        )
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .height(48.dp)
+                                .graphicsLayer {
+                                    scaleX = toggleScale
+                                    scaleY = toggleScale
+                                }
                                 .clip(CircleShape)
-                                .clickable { showSportsSheet = true }
+                                .clickable(
+                                    interactionSource = toggleInteraction,
+                                    indication = null,
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        showSportsSheet = true
+                                    }
+                                )
                                 .testTag("scores_sports_sheet_toggle")
                         ) {
                             Surface(
                                 shape = CircleShape,
-                                color = if (hasCustomFilter) {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerHigh
-                                },
-                                modifier = Modifier.height(36.dp)
+                                color = toggleBg,
+                                modifier = Modifier
+                                    .height(36.dp)
+                                    .animateContentSize(animationSpec = searchMotionScheme.fastSpatialSpec())
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -443,19 +493,17 @@ fun ScoresScreen(
                                     Icon(
                                         imageVector = Icons.Rounded.Tune,
                                         contentDescription = strings.allSportsAndLeagues,
-                                        tint = if (hasCustomFilter) {
-                                            MaterialTheme.colorScheme.onPrimaryContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                        modifier = Modifier.size(18.dp)
+                                        tint = toggleFg,
+                                        modifier = Modifier
+                                            .size(18.dp)
+                                            .graphicsLayer { rotationZ = toggleIconRotation }
                                     )
                                     if (filterLabel != null) {
                                         Text(
                                             text = filterLabel,
                                             style = MaterialTheme.typography.labelLarge,
                                             fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            color = toggleFg,
                                             maxLines = 1
                                         )
                                     }
@@ -525,7 +573,10 @@ fun ScoresScreen(
                         )
                     }
                 } else if (filteredMatches.isEmpty()) {
-                    val hasSubFilter = state.showFollowedOnly || state.selectedLeague != SportLeague.ALL || state.searchQuery.isNotBlank()
+                    val hasSubFilter = state.showFollowedOnly ||
+                        state.selectedLeague != SportLeague.ALL ||
+                        state.selectedStatusFilter != null ||
+                        state.searchQuery.isNotBlank()
                     item(key = "empty_state") {
                         EmptyOrErrorBlock(
                             icon = Icons.Rounded.SportsScore,
@@ -549,6 +600,7 @@ fun ScoresScreen(
                                     onSelectDateOffset(0)
                                 } else {
                                     if (state.showFollowedOnly) onToggleFollowedOnly()
+                                    if (state.selectedStatusFilter != null) onSelectStatusFilter(null)
                                     onSelectLeague(SportLeague.ALL)
                                     onSearchChange("")
                                 }
@@ -676,7 +728,8 @@ fun ScoresScreen(
                                 coroutineScope.launch { mainListState.animateScrollToItem(0) }
                             }
                     )
-                    val dateLabel = remember(state.selectedDateOffset, strings) {
+                    val mastheadLocale = LocalLocale.current.platformLocale
+                    val dateLabel = remember(state.selectedDateOffset, strings, mastheadLocale) {
                         when (state.selectedDateOffset) {
                             -1 -> strings.yesterday
                             0 -> strings.today
@@ -685,7 +738,7 @@ fun ScoresScreen(
                                 val cal = java.util.Calendar.getInstance().apply {
                                     add(java.util.Calendar.DAY_OF_YEAR, state.selectedDateOffset)
                                 }
-                                java.text.SimpleDateFormat("M/d", java.util.Locale.getDefault()).format(cal.time)
+                                java.text.SimpleDateFormat("M/d", mastheadLocale).format(cal.time)
                             }
                         }
                     }
@@ -703,7 +756,12 @@ fun ScoresScreen(
                         if (liveCount == 0 && upcomingCount == 0 && finalCount == 0) {
                             add(String.format(strings.totalMatchesFormat, dateLabel, 0))
                         }
-                        val syncClock = state.lastUpdatedLabel.substringAfter("更新於 ", "").trim()
+                        val rawClock = state.lastUpdatedLabel.substringAfter("更新於 ", "").trim()
+                        val syncClock = if (rawClock.count { it == ':' } >= 2) {
+                            rawClock.substringBeforeLast(':')
+                        } else {
+                            rawClock
+                        }
                         if (syncClock.isNotBlank() && state.matches.isNotEmpty()) {
                             add(syncClock)
                         }
@@ -813,250 +871,61 @@ fun ScoresScreen(
                 )
             }
         }
-    }
 
-    if (showSportsSheet) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { showSportsSheet = false },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        // Floating Back-to-Top pill for quick navigation through long match slates
+        val scrollTopBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 92.dp
+        AnimatedVisibility(
+            visible = showScrollToTop && !searchExpanded,
+            enter = scaleIn(searchMotionScheme.fastSpatialSpec()) + fadeIn(searchMotionScheme.fastEffectsSpec()),
+            exit = scaleOut(searchMotionScheme.fastSpatialSpec()) + fadeOut(searchMotionScheme.fastEffectsSpec()),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 18.dp, bottom = scrollTopBottomPadding)
         ) {
-            Column(
+            Surface(
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    coroutineScope.launch { mainListState.animateScrollToItem(0) }
+                },
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                tonalElevation = 4.dp,
+                shadowElevation = 4.dp,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 32.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                    .size(48.dp)
+                    .testTag("scores_scroll_to_top")
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 12.dp)
-                    ) {
-                        Text(
-                            text = strings.allSportsAndLeagues,
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = strings.sportsSheetHint,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Surface(
-                        onClick = {
-                            onSelectLeague(SportLeague.ALL)
-                            showSportsSheet = false
-                        },
-                        shape = CircleShape,
-                        color = if (state.selectedLeague == SportLeague.ALL) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        },
-                        modifier = Modifier.padding(vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = String.format(strings.allCountFormat, state.matches.size),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (state.selectedLeague == SportLeague.ALL) {
-                                MaterialTheme.colorScheme.onPrimary
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            },
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp)
-                        )
-                    }
-                }
-
-                // Unified Match Status Filter inside sheet
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val statusItems = listOf(
-                        Triple<MatchStatus?, String, Int>(null, strings.statusAll, baseFilteredMatches.size),
-                        Triple(MatchStatus.LIVE, String.format(strings.statusLive, statusCounts.first), statusCounts.first),
-                        Triple(MatchStatus.UPCOMING, String.format(strings.statusUpcoming, statusCounts.second), statusCounts.second),
-                        Triple(MatchStatus.FINAL, String.format(strings.statusFinal, statusCounts.third), statusCounts.third)
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.ArrowUpward,
+                        contentDescription = strings.backToToday,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(20.dp)
                     )
-                    ButtonGroup(
-                        overflowIndicator = { menuState -> ButtonGroupDefaults.OverflowIndicator(menuState = menuState) },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        statusItems.forEachIndexed { idx, (st, label, count) ->
-                            val selected = state.selectedStatusFilter == st
-                            val isLive = st == MatchStatus.LIVE
-                            customItem(
-                                buttonGroupContent = {
-                                    ToggleButton(
-                                        checked = selected,
-                                        onCheckedChange = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onSelectStatusFilter(if (selected && st != null) null else st)
-                                        },
-                                        shapes = when (idx) {
-                                            0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                                            statusItems.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                                            else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                                        },
-                                        colors = ToggleButtonDefaults.colors(
-                                            checkedContainerColor = if (isLive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                                            checkedContentColor = if (isLive) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary,
-                                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                            contentColor = if (isLive && count > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                                        ),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("status_filter_${st?.name?.lowercase() ?: "all"}")
-                                    ) {
-                                        Text(
-                                            text = if (st == null) "$label $count" else label,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                },
-                                menuContent = {}
-                            )
-                        }
-                    }
-
-                    if (followedIds.isNotEmpty() || favTeamKeys.isNotEmpty() || state.showFollowedOnly) {
-                        FilterChip(
-                            selected = state.showFollowedOnly,
-                            onClick = { onToggleFollowedOnly() },
-                            shape = CircleShape,
-                            border = null,
-                            label = {
-                                Text(
-                                    text = "${strings.followedChipPrefix} · ${followedIds.size + favTeamKeys.size}",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = if (state.showFollowedOnly) FontWeight.Bold else FontWeight.Medium
-                                )
-                            },
-                            modifier = Modifier.testTag("sheet_followed_toggle")
-                        )
-                    }
-                }
-
-                val leaguesByCategory = remember { SportLeague.activeLeagues.groupBy { it.category } }
-                SportLeague.activeCategories.forEach { category ->
-                    val catLeagues = leaguesByCategory[category].orEmpty().sortedByDescending { lg ->
-                        val live = liveCounts[lg] ?: 0
-                        val total = totalCounts[lg] ?: 0
-                        when {
-                            live > 0 -> 10_000 + live
-                            total > 0 -> 1_000 + total
-                            lg.supportsScoreboard -> 100
-                            else -> 0
-                        }
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = category.localizedLabel(strings.language),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(bottom = 4.dp)
-                        )
-                        catLeagues.forEachIndexed { idx, lg ->
-                            val selected = state.selectedLeague == lg
-                            val live = liveCounts[lg] ?: 0
-                            val total = totalCounts[lg] ?: 0
-                            val badgeText = when {
-                                !lg.supportsScoreboard -> strings.badgeNewsOnly
-                                live > 0 -> "$live LIVE"
-                                total > 0 -> "$total"
-                                else -> strings.badgeOffseason
-                            }
-                            val isPinned = lg.id in pinnedSet
-                            Surface(
-                                onClick = {
-                                    showSportsSheet = false
-                                    if (lg.supportsScoreboard) {
-                                        onSelectLeague(lg)
-                                    } else {
-                                        onOpenNewsLeague(lg)
-                                    }
-                                },
-                                shape = segmentedListItemShape(idx, catLeagues.size),
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerHigh
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("sheet_league_${lg.id}")
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = leagueIcon(lg),
-                                        contentDescription = null,
-                                        tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Text(
-                                        text = lg.localizedDisplayName(strings.language),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(
-                                        text = badgeText,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = when {
-                                            !lg.supportsScoreboard -> MaterialTheme.colorScheme.tertiary
-                                            live > 0 -> MaterialTheme.colorScheme.error
-                                            total > 0 -> MaterialTheme.colorScheme.primary
-                                            else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                                        },
-                                        modifier = Modifier.padding(horizontal = 6.dp)
-                                    )
-                                    if (lg.supportsScoreboard) {
-                                        IconButton(
-                                            onClick = {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                onTogglePinLeague(lg)
-                                            },
-                                            modifier = Modifier.testTag("sheet_pin_${lg.id}")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.PushPin,
-                                                contentDescription = lg.shortName,
-                                                tint = if (isPinned) MaterialTheme.colorScheme.primary
-                                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.36f),
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    } else {
-                                        Spacer(modifier = Modifier.width(10.dp))
-                                    }
-                                }
-                            }
-                        }
-                    }
                 }
             }
         }
+    }
+
+    if (showSportsSheet) {
+        AllSportsSheet(
+            totalMatchCount = state.matches.size,
+            baseFilteredCount = baseFilteredMatches.size,
+            selectedLeague = state.selectedLeague,
+            selectedStatusFilter = state.selectedStatusFilter,
+            showFollowedOnly = state.showFollowedOnly,
+            followedCount = followedIds.size + favTeamKeys.size,
+            statusCounts = statusCounts,
+            liveCounts = liveCounts,
+            totalCounts = totalCounts,
+            pinnedSet = pinnedSet,
+            onDismiss = { showSportsSheet = false },
+            onSelectLeague = onSelectLeague,
+            onOpenNewsLeague = onOpenNewsLeague,
+            onSelectStatusFilter = onSelectStatusFilter,
+            onToggleFollowedOnly = onToggleFollowedOnly,
+            onTogglePinLeague = onTogglePinLeague
+        )
     }
 }
 
@@ -1067,9 +936,13 @@ private fun DateSwitcherStrip(
     onSelect: (Int) -> Unit
 ) {
     val strings = appStrings
+    val stripLocale = LocalLocale.current.platformLocale
     var showDatePicker by remember { mutableStateOf(false) }
 
-    val offsets = remember { (-7..7).toList() }
+    val offsets = remember(selectedOffset) {
+        if (selectedOffset in -7..7) (-7..7).toList()
+        else ((-7..7) + selectedOffset).sorted()
+    }
     val initialIndex = remember { (offsets.indexOf(selectedOffset) - 1).coerceAtLeast(0) }
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
     val coroutineScope = rememberCoroutineScope()
@@ -1112,7 +985,7 @@ private fun DateSwitcherStrip(
                             val cal = java.util.Calendar.getInstance().apply {
                                 add(java.util.Calendar.DAY_OF_YEAR, offset)
                             }
-                            java.text.SimpleDateFormat("M/d", java.util.Locale.getDefault()).format(cal.time)
+                            java.text.SimpleDateFormat("M/d", stripLocale).format(cal.time)
                         }
                     }
                     val bgColor by animateColorAsState(

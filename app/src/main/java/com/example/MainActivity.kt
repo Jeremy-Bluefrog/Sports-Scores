@@ -186,8 +186,7 @@ class MainActivity : ComponentActivity() {
             ) {
                 PulseSportTheme(
                     darkTheme = darkTheme,
-                    useSystemTheme = useSystemTheme,
-                    dynamicColor = settings.dynamicColor
+                    useSystemTheme = useSystemTheme
                 ) {
                     PulseSportAppRoot(
                         viewModel = viewModel,
@@ -476,8 +475,8 @@ private fun PulseSportAppRoot(
                     )
                 }
             }
-        ) { _ ->
-            Row(modifier = Modifier.fillMaxSize()) {
+        ) { innerPadding ->
+            Row(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
                 AnimatedVisibility(
                     visible = isExpanded && rootKey == "tabs",
                     enter = expandHorizontally(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(),

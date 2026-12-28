@@ -3,7 +3,7 @@ package com.example.ui.screens
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -725,7 +725,7 @@ fun MatchDetailScreen(
                             FilledTonalButton(
                                 onClick = {
                                     runCatching {
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(match.officialUrl)))
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, match.officialUrl.toUri()))
                                     }
                                 },
                                 shapes = ButtonDefaults.shapes(),
@@ -766,7 +766,7 @@ fun MatchDetailScreen(
                                 onClick = {
                                     if (!vid.streamUrl.isNullOrBlank()) activeVideo = vid
                                     else if (!vid.externalUrl.isNullOrBlank()) {
-                                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(vid.externalUrl))) }
+                                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, vid.externalUrl.toUri())) }
                                     }
                                 },
                                 shape = segmentedListItemShape(idx, detail.videos.size),

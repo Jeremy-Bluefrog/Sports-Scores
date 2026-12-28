@@ -462,7 +462,6 @@ data class AlertSettings(
     val vibrationEnabled: Boolean = true,
     val autoPollSeconds: Int = 15,
     val darkTheme: Boolean = true,
-    val dynamicColor: Boolean = true,
     val languageCode: String = "",
     val themeMode: String = "SYSTEM",
     val hideSpoilers: Boolean = false,

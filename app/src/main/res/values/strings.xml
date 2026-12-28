@@ -1,29 +1,11 @@
 <resources>
     <string name="app_name">Sports Scores</string>
-    <string name="nav_scores">比分</string>
-    <string name="nav_standings">戰績</string>
-    <string name="nav_news">快訊</string>
-    <string name="nav_alerts">推播</string>
 
     <string name="channel_scores_name">即時比分與進球快報</string>
     <string name="channel_scores_desc">追蹤賽事得分、進球、逆轉與終場比分</string>
     <string name="channel_reminders_name">開賽提醒</string>
     <string name="channel_reminders_desc">在您關注的賽事開始前發送提醒通知</string>
 
-    <string name="status_live">LIVE</string>
-    <string name="status_upcoming">未開賽</string>
-    <string name="status_final">已結束</string>
-
-    <string name="cd_search">搜尋賽事或球隊</string>
-    <string name="cd_refresh">重新整理比分</string>
-    <string name="cd_settings">應用程式設定</string>
-    <string name="cd_back">返回上一頁</string>
-    <string name="cd_favorite">加入關注</string>
-    <string name="cd_alert_toggle">切換即時推播</string>
-    <string name="cd_share_match">分享賽事比分</string>
-    <string name="cd_open_official">開啟官方轉播</string>
-    <string name="cd_hero_stadium">夜間體育場背景</string>
-    <string name="cd_stream_backdrop">賽事直播演播室背景</string>
     <string name="cd_empty_alerts">尚無推播通知插圖</string>
     <string name="cd_news_thumbnail">新聞縮圖</string>
     <string name="cd_team_logo">球隊標誌</string>

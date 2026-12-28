@@ -1,9 +1,9 @@
 package com.example.ui.components
 
-import android.net.Uri
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.annotation.OptIn
+import androidx.core.net.toUri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,7 +68,7 @@ fun LiveVideoPlayerCard(
 
     val exoPlayer = remember(streamUrl) {
         ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(Uri.parse(streamUrl)))
+            setMediaItem(MediaItem.fromUri(streamUrl.toUri()))
             playWhenReady = true
             prepare()
         }

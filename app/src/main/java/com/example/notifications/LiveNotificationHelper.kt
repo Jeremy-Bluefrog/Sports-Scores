@@ -7,11 +7,11 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Color
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.toColorInt
 import com.example.MainActivity
 import com.example.R
 import com.example.data.model.AlertType
@@ -40,7 +40,7 @@ object LiveNotificationHelper {
         ).apply {
             description = context.getString(R.string.channel_scores_desc)
             enableLights(true)
-            lightColor = Color.parseColor("#C6FF00")
+            lightColor = "#C6FF00".toColorInt()
             enableVibration(true)
             vibrationPattern = longArrayOf(0, 180, 90, 180)
         }
@@ -52,7 +52,7 @@ object LiveNotificationHelper {
         ).apply {
             description = context.getString(R.string.channel_reminders_desc)
             enableLights(true)
-            lightColor = Color.parseColor("#00D4FF")
+            lightColor = "#00D4FF".toColorInt()
         }
 
         manager.createNotificationChannels(listOf(scoresChannel, reminderChannel))
@@ -97,10 +97,10 @@ object LiveNotificationHelper {
         )
 
         val accentColor = when (event.type) {
-            AlertType.LEAD_CHANGE -> Color.parseColor("#FF3B5C")
-            AlertType.KICKOFF -> Color.parseColor("#00D4FF")
-            AlertType.FINAL -> Color.parseColor("#FFB800")
-            else -> Color.parseColor("#C6FF00")
+            AlertType.LEAD_CHANGE -> "#FF3B5C".toColorInt()
+            AlertType.KICKOFF -> "#00D4FF".toColorInt()
+            AlertType.FINAL -> "#FFB800".toColorInt()
+            else -> "#C6FF00".toColorInt()
         }
 
         // Collapse repeated scoring alerts for the same match instead of spamming the notification shade
@@ -194,9 +194,9 @@ object LiveNotificationHelper {
             }
 
         val accentColor = when (match.status) {
-            MatchStatus.LIVE -> Color.parseColor("#FF3B5C")
-            MatchStatus.FINAL -> Color.parseColor("#FFB800")
-            MatchStatus.UPCOMING -> Color.parseColor("#00D4FF")
+            MatchStatus.LIVE -> "#FF3B5C".toColorInt()
+            MatchStatus.FINAL -> "#FFB800".toColorInt()
+            MatchStatus.UPCOMING -> "#00D4FF".toColorInt()
         }
 
         val builder = NotificationCompat.Builder(context, CHANNEL_SCORES)

@@ -66,6 +66,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -205,7 +206,12 @@ fun QuietHoursSettingsCard(
                     )
                     Text(
                         text = if (settings.quietHoursEnabled) {
-                            String.format("%02d:00 – %02d:00 暫停即時得分推播", settings.quietStartHour, settings.quietEndHour)
+                            String.format(
+                                LocalLocale.current.platformLocale,
+                                "%02d:00 – %02d:00 暫停即時得分推播",
+                                settings.quietStartHour,
+                                settings.quietEndHour
+                            )
                         } else {
                             "夜間睡眠期間自動靜音（支援跨午夜）"
                         },
@@ -239,7 +245,7 @@ fun QuietHoursSettingsCard(
                                 modifier = Modifier.minimumInteractiveComponentSize()
                             ) {
                                 Text(
-                                    text = String.format("%02d:00", h),
+                                    text = String.format(LocalLocale.current.platformLocale, "%02d:00", h),
                                     style = ClockMonoStyle,
                                     color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
@@ -258,7 +264,7 @@ fun QuietHoursSettingsCard(
                                 modifier = Modifier.minimumInteractiveComponentSize()
                             ) {
                                 Text(
-                                    text = String.format("%02d:00", h),
+                                    text = String.format(LocalLocale.current.platformLocale, "%02d:00", h),
                                     style = ClockMonoStyle,
                                     color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
