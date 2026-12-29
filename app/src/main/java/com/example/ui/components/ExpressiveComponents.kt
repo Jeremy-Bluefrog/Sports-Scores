@@ -9,7 +9,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -55,12 +54,12 @@ import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.PlayCircleFilled
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Badge
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -195,11 +194,11 @@ fun TeamLogoBadge(
         contentAlignment = Alignment.Center
     ) {
         if (activeUrl != null) {
-            val request = remember(activeUrl, context) {
+            val request = remember(activeUrl, context, size) {
                 ImageRequest.Builder(context)
                     .data(activeUrl)
-                    .size(160)
-                    .crossfade(true)
+                    .size((size.value * 3).toInt().coerceIn(96, 384))
+                    .crossfade(150)
                     .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
                     .diskCachePolicy(coil.request.CachePolicy.ENABLED)
                     .build()
@@ -230,7 +229,7 @@ fun TeamLogoBadge(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1
+                    maxLines = 2
                 )
             }
         }
@@ -307,11 +306,11 @@ fun PlayerAvatar(
             contentAlignment = Alignment.Center
         ) {
             if (activeUrl != null) {
-                val request = remember(activeUrl, context) {
+                val request = remember(activeUrl, context, size) {
                     ImageRequest.Builder(context)
                         .data(activeUrl)
-                        .size(256)
-                        .crossfade(true)
+                        .size((size.value * 3).toInt().coerceIn(96, 320))
+                        .crossfade(150)
                         .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
                         .diskCachePolicy(coil.request.CachePolicy.ENABLED)
                         .build()
@@ -347,7 +346,8 @@ fun PlayerAvatar(
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.ExtraBold,
                             color = accentColor,
-                            maxLines = 1
+                            maxLines = 1,
+                            softWrap = false
                         )
                     } else {
                         Text(
@@ -355,7 +355,8 @@ fun PlayerAvatar(
                             style = if (size >= 48.dp) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.ExtraBold,
                             color = accentColor,
-                            maxLines = 1
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -398,7 +399,8 @@ fun PulsingLivePill(
             style = MaterialTheme.typography.labelSmall,
             color = liveColor,
             fontWeight = FontWeight.Bold,
-            maxLines = 1
+            maxLines = 1,
+            softWrap = false
         )
     }
 }
@@ -420,6 +422,7 @@ fun RollingScoreText(
             style = style,
             color = color,
             maxLines = 1,
+            softWrap = false,
             modifier = modifier
         )
         return
@@ -428,8 +431,12 @@ fun RollingScoreText(
     AnimatedContent(
         targetState = scoreText,
         transitionSpec = {
-            ((slideInVertically(motion.fastSpatialSpec()) { it / 2 } + fadeIn(motion.fastEffectsSpec()))
-                .togetherWith(slideOutVertically(motion.fastSpatialSpec()) { -it / 2 } + fadeOut(motion.fastEffectsSpec())))
+            // Roll up when the score grows, down when it is corrected downwards,
+            // so the spring direction always matches what actually happened.
+            val goingUp = (targetState.toIntOrNull() ?: 0) >= (initialState.toIntOrNull() ?: 0)
+            val dir = if (goingUp) 1 else -1
+            ((slideInVertically(motion.fastSpatialSpec()) { dir * it / 2 } + fadeIn(motion.fastEffectsSpec()))
+                .togetherWith(slideOutVertically(motion.fastSpatialSpec()) { -dir * it / 2 } + fadeOut(motion.fastEffectsSpec())))
                 .using(SizeTransform(clip = false))
         },
         label = "rolling_score",
@@ -439,7 +446,8 @@ fun RollingScoreText(
             text = value,
             style = style,
             color = color,
-            maxLines = 1
+            maxLines = 1,
+            softWrap = false
         )
     }
 }
@@ -497,108 +505,72 @@ fun LeagueFilterRow(
     ) {
         if (showFollowedChip) {
             item(key = "followed_chip") {
-                FilterChip(
-                    selected = followedSelected,
-                    onClick = onToggleFollowedOnly,
-                    shape = CircleShape,
-                    border = null,
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.NotificationsActive,
-                            contentDescription = null,
-                            modifier = Modifier.size(15.dp)
-                        )
-                    },
-                    label = {
-                        Text(
-                            text = if (followedCount > 0) "${strings.followedChipPrefix} · $followedCount" else strings.followedChipPrefix,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (followedSelected) FontWeight.Bold else FontWeight.Medium,
-                            maxLines = 1
-                        )
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
+                ToggleButton(
+                    checked = followedSelected,
+                    onCheckedChange = { onToggleFollowedOnly() },
+                    colors = ToggleButtonDefaults.colors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        iconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        selectedContainerColor = MaterialTheme.colorScheme.primary,
-                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                        selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        checkedContainerColor = MaterialTheme.colorScheme.primary,
+                        checkedContentColor = MaterialTheme.colorScheme.onPrimary
                     ),
-                    modifier = Modifier.testTag("scores_followed_filter_toggle")
-                )
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                    modifier = Modifier.height(40.dp).testTag("scores_followed_filter_toggle")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.NotificationsActive,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (followedCount > 0) "${strings.followedChipPrefix} · $followedCount" else strings.followedChipPrefix,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (followedSelected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 2
+                    )
+                }
             }
         }
-        items(sortedLeagues, key = { it.id }) { league ->
+        items(sortedLeagues, key = { it.id }, contentType = { "league_chip" }) { league ->
             val selected = league == selectedLeague
             val liveCount = liveCounts[league] ?: 0
             val showLiveDot = league != SportLeague.ALL && liveCount > 0
             val isPinned = league.id in pinnedLeagueIds
-            FilterChip(
-                selected = selected,
-                onClick = { onSelect(league) },
-                shape = CircleShape,
-                border = null,
-                leadingIcon = {
-                    Icon(
-                        imageVector = leagueIcon(league),
-                        contentDescription = null,
-                        modifier = Modifier.size(15.dp)
-                    )
-                },
-                label = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        if (isPinned) {
-                            Icon(
-                                imageVector = Icons.Rounded.PushPin,
-                                contentDescription = null,
-                                tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(12.dp)
-                            )
-                        }
-                        Text(
-                            text = league.localizedShortName(strings.language),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            maxLines = 1
-                        )
-                        if (showLiveDot) {
-                            Box(
-                                modifier = Modifier
-                                    .size(5.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (selected) MaterialTheme.colorScheme.onPrimary else liveColor
-                                    )
-                            )
-                        }
-                    }
-                },
-                colors = FilterChipDefaults.filterChipColors(
-                    containerColor = if (isPinned) {
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainer
-                    },
-                    labelColor = if (isPinned) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    iconColor = if (isPinned) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    selectedContainerColor = MaterialTheme.colorScheme.primary,
-                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary
+            ToggleButton(
+                checked = selected,
+                onCheckedChange = { onSelect(league) },
+                colors = ToggleButtonDefaults.colors(
+                    containerColor = if (isPinned) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f) else MaterialTheme.colorScheme.surfaceContainer,
+                    contentColor = if (isPinned) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    checkedContainerColor = MaterialTheme.colorScheme.primary,
+                    checkedContentColor = MaterialTheme.colorScheme.onPrimary
                 ),
-                modifier = Modifier.testTag("league_chip_${league.id}")
-            )
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                modifier = Modifier.height(40.dp).testTag("league_chip_${league.id}")
+            ) {
+                Icon(
+                    imageVector = leagueIcon(league),
+                    contentDescription = null,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = league.localizedShortName(strings.language),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 2
+                )
+                if (showLiveDot) {
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(if (selected) MaterialTheme.colorScheme.onPrimary else liveColor)
+                    )
+                }
+            }
         }
     }
 }
@@ -643,19 +615,10 @@ fun FeaturedLiveHeroCard(
                 scaleX = heroScale
                 scaleY = heroScale
             }
+            .sharedMatchContainer(match.id)
             .testTag("featured_hero_card_${match.id}"),
         shape = RoundedCornerShape(28.dp),
         color = surfaceBase,
-        border = BorderStroke(
-            width = 1.dp,
-            brush = Brush.linearGradient(
-                colors = listOf(
-                    awayColor.copy(alpha = 0.28f),
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f),
-                    homeColor.copy(alpha = 0.28f)
-                )
-            )
-        ),
         tonalElevation = 0.dp
     ) {
         Box(
@@ -705,8 +668,8 @@ fun FeaturedLiveHeroCard(
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        maxLines = 2,
+                        overflow = TextOverflow.Visible,
                         modifier = Modifier.weight(1f, fill = false)
                     )
                 }
@@ -721,6 +684,8 @@ fun FeaturedLiveHeroCard(
                         team = match.awayTeam,
                         accent = awayColor,
                         isLeading = !isFinal || awayLeading || isTied,
+                        matchId = match.id,
+                        side = "away",
                         modifier = Modifier.weight(1f)
                     )
 
@@ -752,6 +717,7 @@ fun FeaturedLiveHeroCard(
                                     scoreText = match.awayTeam.scoreText,
                                     isLeading = awayLeading || isTied,
                                     isHero = true,
+                                    modifier = Modifier.sharedMatchBounds(match.id, "score-away"),
                                     color = if (awayLeading || isTied) {
                                         MaterialTheme.colorScheme.onSurface
                                     } else {
@@ -768,6 +734,7 @@ fun FeaturedLiveHeroCard(
                                     scoreText = match.homeTeam.scoreText,
                                     isLeading = homeLeading || isTied,
                                     isHero = true,
+                                    modifier = Modifier.sharedMatchBounds(match.id, "score-home"),
                                     color = if (homeLeading || isTied) {
                                         MaterialTheme.colorScheme.onSurface
                                     } else {
@@ -782,6 +749,8 @@ fun FeaturedLiveHeroCard(
                         team = match.homeTeam,
                         accent = homeColor,
                         isLeading = !isFinal || homeLeading || isTied,
+                        matchId = match.id,
+                        side = "home",
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -790,6 +759,35 @@ fun FeaturedLiveHeroCard(
                     !match.headline.isNullOrBlank() -> match.headline
                     match.venue.isNotBlank() -> match.venue
                     else -> ""
+                }
+                val infoItems = listOfNotNull(
+                    match.venue.takeIf { it.isNotBlank() && !match.headline.isNullOrBlank() },
+                    match.broadcasts.firstOrNull()?.takeIf { it.isNotBlank() },
+                    match.seriesOrRound?.takeIf { it.isNotBlank() },
+                    match.leaderSnippet?.takeIf { it.isNotBlank() },
+                    match.situationText?.takeIf { isLive && it.isNotBlank() }
+                ).distinct().take(3)
+                if (infoItems.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+                    ) {
+                        infoItems.forEach { info ->
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.85f)
+                            ) {
+                                Text(
+                                    text = info,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Visible,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                    }
                 }
                 if (footerText.isNotBlank()) {
                     Row(
@@ -801,7 +799,7 @@ fun FeaturedLiveHeroCard(
                             Icon(
                                 imageVector = Icons.Rounded.Place,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(12.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
@@ -810,15 +808,15 @@ fun FeaturedLiveHeroCard(
                             text = footerText,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            maxLines = 2,
+                            overflow = TextOverflow.Visible,
                             textAlign = TextAlign.Center
                         )
                     }
                 }
             }
 
-            IconButton(
+            FilledTonalIconButton(
                 onClick = onToggleFollow,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
@@ -842,6 +840,8 @@ private fun HeroTeamColumn(
     accent: Color,
     roleLabel: String = "",
     isLeading: Boolean = true,
+    matchId: String = "",
+    side: String = "",
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -867,7 +867,7 @@ private fun HeroTeamColumn(
             Surface(
                 shape = CircleShape,
                 color = accent.copy(alpha = 0.14f),
-                modifier = Modifier.size(48.dp)
+                modifier = Modifier.size(48.dp).sharedMatchElement(matchId, "logo-$side")
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     TeamLogoBadge(team = team, size = if (isPortrait) 46.dp else 40.dp)
@@ -879,9 +879,10 @@ private fun HeroTeamColumn(
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center
+            maxLines = 2,
+            overflow = TextOverflow.Visible,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.sharedMatchBounds(matchId, "name-$side")
         )
         val metaText = listOf(roleLabel, team.record).filter { it.isNotBlank() }.joinToString(" · ")
         if (metaText.isNotBlank()) {
@@ -889,7 +890,7 @@ private fun HeroTeamColumn(
                 text = metaText,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1
+                maxLines = 2
             )
         }
     }
@@ -942,6 +943,7 @@ fun MatchScoreCard(
                 scaleX = cardScale
                 scaleY = cardScale
             }
+            .sharedMatchContainer(match.id)
             .testTag("match_card_${match.id}"),
         shape = shape,
         color = when {
@@ -991,7 +993,7 @@ fun MatchScoreCard(
                             style = ClockMonoStyle,
                             color = liveColor,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1
+                            maxLines = 2
                         )
                     } else {
                         Text(
@@ -1002,29 +1004,27 @@ fun MatchScoreCard(
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             },
-                            maxLines = 1
+                            maxLines = 2
                         )
                     }
                     Text(
                         text = "·",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
                     )
                     Text(
                         text = match.league.localizedShortName(appStrings.language),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.76f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2
                     )
                     val primaryBroadcast = match.broadcasts.firstOrNull()
                     if (!primaryBroadcast.isNullOrBlank()) {
                         Text(
                             text = "· $primaryBroadcast",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
                             modifier = Modifier.weight(1f, fill = false)
                         )
                     }
@@ -1032,8 +1032,8 @@ fun MatchScoreCard(
                         Icon(
                             imageVector = Icons.Rounded.PlayCircleFilled,
                             contentDescription = appStrings.highlightsTitle,
-                            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
-                            modifier = Modifier.size(13.dp)
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp)
                         )
                     }
                 }
@@ -1055,7 +1055,9 @@ fun MatchScoreCard(
                         isTied = isTied,
                         isFavorite = awayFav,
                         showLinescores = showInlineLinescores && !hideSpoilers,
-                        hideSpoilers = hideSpoilers
+                        hideSpoilers = hideSpoilers,
+                        matchId = match.id,
+                        side = "away"
                     )
                     TeamScoreLine(
                         team = match.homeTeam,
@@ -1064,7 +1066,9 @@ fun MatchScoreCard(
                         isTied = isTied,
                         isFavorite = homeFav,
                         showLinescores = showInlineLinescores && !hideSpoilers,
-                        hideSpoilers = hideSpoilers
+                        hideSpoilers = hideSpoilers,
+                        matchId = match.id,
+                        side = "home"
                     )
                 }
 
@@ -1096,16 +1100,16 @@ fun MatchScoreCard(
                         color = if (isLive && !match.situationText.isNullOrBlank()) {
                             MaterialTheme.colorScheme.primary.copy(alpha = 0.92f)
                         } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                            MaterialTheme.colorScheme.onSurfaceVariant
                         },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        maxLines = 3,
+                        overflow = TextOverflow.Visible,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
 
-            IconButton(
+            FilledTonalIconButton(
                 onClick = onToggleFollow,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
@@ -1117,7 +1121,7 @@ fun MatchScoreCard(
                     tint = if (isFollowed) {
                         MaterialTheme.colorScheme.primary
                     } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.36f)
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                     },
                     modifier = Modifier.size(16.dp)
                 )
@@ -1135,7 +1139,9 @@ private fun TeamScoreLine(
     isFavorite: Boolean = false,
     showLinescores: Boolean = false,
     hideSpoilers: Boolean = false,
-    logoModifier: Modifier = Modifier
+    logoModifier: Modifier = Modifier,
+    matchId: String = "",
+    side: String = ""
 ) {
     val highlightRow = hideSpoilers || status == MatchStatus.UPCOMING || status == MatchStatus.LIVE || isLeading || isTied
     val favTint = if (isFavorite) readableTeamAccent(team.colorHex, MaterialTheme.colorScheme.primary) else MaterialTheme.colorScheme.primary
@@ -1154,7 +1160,7 @@ private fun TeamScoreLine(
             TeamLogoBadge(
                 team = team,
                 size = 34.dp,
-                modifier = logoModifier.alpha(if (!hideSpoilers && status == MatchStatus.FINAL && !isLeading && !isTied) 0.58f else 1f)
+                modifier = logoModifier.sharedMatchElement(matchId, "logo-$side").alpha(if (!hideSpoilers && status == MatchStatus.FINAL && !isLeading && !isTied) 0.58f else 1f)
             )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1170,9 +1176,9 @@ private fun TeamScoreLine(
                         MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
                     },
                     fontWeight = if (!hideSpoilers && (status == MatchStatus.FINAL || status == MatchStatus.LIVE) && isLeading) FontWeight.Bold else FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
+                    maxLines = 2,
+                    overflow = TextOverflow.Visible,
+                    modifier = Modifier.weight(1f, fill = false).sharedMatchBounds(matchId, "name-$side")
                 )
                 if (isFavorite) {
                     Icon(
@@ -1187,8 +1193,8 @@ private fun TeamScoreLine(
                         text = team.record,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.58f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        maxLines = 2,
+                        overflow = TextOverflow.Visible,
                         modifier = Modifier.weight(0.45f, fill = false)
                     )
                 }
@@ -1202,12 +1208,12 @@ private fun TeamScoreLine(
             ) {
                 if (showLinescores && team.linescores.isNotEmpty()) {
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        team.linescores.takeLast(4).forEach { setScore ->
+                        team.linescores.takeLast(9).forEach { setScore ->
                             Text(
                                 text = setScore,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.56f),
-                                maxLines = 1
+                                maxLines = 2
                             )
                         }
                     }
@@ -1228,11 +1234,12 @@ private fun TeamScoreLine(
                             scoreText = team.scoreText,
                             isLeading = isLeading || isTied,
                             animate = status == MatchStatus.LIVE,
+                            modifier = Modifier.sharedMatchBounds(matchId, "score-$side"),
                             color = when {
                                 status == MatchStatus.LIVE && isLeading -> MaterialTheme.colorScheme.primary
                                 status == MatchStatus.LIVE && isTied -> MaterialTheme.colorScheme.onSurface
                                 isLeading || isTied -> MaterialTheme.colorScheme.onSurface
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.48f)
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
                             }
                         )
                     }
@@ -1416,7 +1423,7 @@ fun SettingsActionButton(
     modifier: Modifier = Modifier
 ) {
     val cd = appStrings.settingsCd
-    IconButton(
+    FilledTonalIconButton(
         onClick = onClick,
         modifier = modifier.testTag(testTag)
     ) {

@@ -4,8 +4,7 @@ import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
+import androidx.compose.material3.MotionScheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,10 +46,7 @@ class PredictiveBackGestureController {
     suspend fun animateBackToRest() {
         rawProgress.animateTo(
             targetValue = 0f,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = Spring.StiffnessMedium
-            )
+animationSpec = MotionScheme.expressive().defaultSpatialSpec()
         )
         touchYDeltaFraction = 0f
     }
@@ -58,10 +54,7 @@ class PredictiveBackGestureController {
     suspend fun animateOutToComplete() {
         rawProgress.animateTo(
             targetValue = 1f,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = Spring.StiffnessMediumLow
-            )
+animationSpec = MotionScheme.expressive().slowSpatialSpec()
         )
     }
 

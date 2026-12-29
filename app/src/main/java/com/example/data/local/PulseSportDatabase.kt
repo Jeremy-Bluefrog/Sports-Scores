@@ -122,7 +122,9 @@ data class AlertSettingsEntity(
     val quietStartHour: Int = 23,
     val quietEndHour: Int = 7,
     val reminderLeadMinutes: Int = 30,
-    val hideOdds: Boolean = false
+    val hideOdds: Boolean = false,
+    val keepScreenOnLive: Boolean = false,
+    val hideFinalScores: Boolean = false
 )
 
 @Entity(tableName = "saved_news")
@@ -283,7 +285,7 @@ interface UserPickDao {
         SavedNewsEntity::class,
         UserPickEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = false
 )
 abstract class PulseSportDatabase : RoomDatabase() {
@@ -363,13 +365,20 @@ abstract class PulseSportDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE alert_settings ADD COLUMN keepScreenOnLive INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE alert_settings ADD COLUMN hideFinalScores INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): PulseSportDatabase =
             INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     PulseSportDatabase::class.java,
                     "pulsesport.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
                     .fallbackToDestructiveMigrationOnDowngrade(true)
                     .build()
                     .also { INSTANCE = it }

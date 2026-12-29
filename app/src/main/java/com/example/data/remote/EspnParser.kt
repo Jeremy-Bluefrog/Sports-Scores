@@ -459,59 +459,6 @@ object EspnParser {
     private fun extractHeadshotUrl(athlete: JSONObject, league: SportLeague?): String? =
         EspnExtrasParser.buildHeadshotCandidates(athlete, league).firstOrNull()
 
-    private fun extractHeadshotUrlLegacy(athlete: JSONObject, league: SportLeague?): String? {
-        val objHref = athlete.optJSONObject("headshot")?.optString("href")
-            ?.takeIf { it.startsWith("https://") }
-        if (objHref != null) return objHref
-
-        val rawStr = athlete.opt("headshot") as? String
-        if (!rawStr.isNullOrBlank() && rawStr.startsWith("https://")) return rawStr
-
-        val images = athlete.optJSONArray("images")
-        if (images != null) {
-            for (i in 0 until images.length()) {
-                val href = images.optJSONObject(i)?.optString("href")?.takeIf { it.startsWith("https://") }
-                if (href != null) return href
-            }
-        }
-
-        val athleteId = athlete.optString("id").trim()
-        if (athleteId.isNotEmpty() && athleteId.all { it.isDigit() } && league != null) {
-            val bucket = when (league) {
-                SportLeague.NBA -> "nba"
-                SportLeague.WNBA -> "wnba"
-                SportLeague.NCAAB -> "mens-college-basketball"
-                SportLeague.NCAAW -> "womens-college-basketball"
-                SportLeague.NFL -> "nfl"
-                SportLeague.NCAAF -> "college-football"
-                SportLeague.MLB -> "mlb"
-                SportLeague.NHL -> "nhl"
-                SportLeague.UFC, SportLeague.PFL -> "mma"
-                SportLeague.PGA, SportLeague.LPGA, SportLeague.DP_WORLD, SportLeague.LIV -> "golf"
-                SportLeague.EPL, SportLeague.UCL, SportLeague.UEL, SportLeague.FACUP,
-                SportLeague.LALIGA, SportLeague.SERIEA, SportLeague.BUNDESLIGA,
-                SportLeague.LIGUE1, SportLeague.EREDIVISIE, SportLeague.PRIMEIRA,
-                SportLeague.MLS, SportLeague.LIGAMX, SportLeague.NWSL -> "soccer"
-                SportLeague.ATP, SportLeague.WTA -> "tennis"
-                SportLeague.F1 -> "f1"
-                SportLeague.INDYCAR -> "indycar"
-                SportLeague.NASCAR -> "nascar"
-                SportLeague.COLLEGE_BASEBALL -> "college-baseball"
-                SportLeague.COLLEGE_HOCKEY -> "mens-college-hockey"
-                SportLeague.NCAAM_VB -> "mens-college-volleyball"
-                SportLeague.NCAAW_VB -> "womens-college-volleyball"
-                SportLeague.NRL -> "rugby-league"
-                SportLeague.NCAAM_WP -> "mens-college-water-polo"
-                SportLeague.NCAAW_WP -> "womens-college-water-polo"
-                else -> null
-            }
-            if (bucket != null) {
-                return "https://a.espncdn.com/i/headshots/$bucket/players/full/$athleteId.png"
-            }
-        }
-        return null
-    }
-
     private fun extractOfficialUrl(ev: JSONObject): String? {
         ev.optJSONArray("links")?.let { links ->
             for (l in 0 until links.length()) {
@@ -1090,7 +1037,7 @@ object EspnParser {
 
             result.add(
                 PlayEvent(
-                    id = p.optString("id", "play_$i"),
+                    id = p.optString("id").ifBlank { "play_$i" },
                     text = text,
                     clockDisplay = clock,
                     periodDisplay = periodDisp,
@@ -1169,7 +1116,7 @@ object EspnParser {
 
             list.add(
                 HighlightVideo(
-                    id = v.optString("id", "vid_$i"),
+                    id = v.optString("id").ifBlank { "vid_$i" },
                     title = title,
                     description = v.optString("description", ""),
                     thumbnailUrl = thumb,
@@ -1258,7 +1205,7 @@ object EspnParser {
                 )
             )
         }
-        return rows.sortedBy { it.rank }.take(20)
+        return rows.sortedBy { it.rank }.take(32)
     }
 
     fun parseNews(json: String, league: SportLeague): Pair<List<NewsArticle>, List<HighlightVideo>> = runCatching {
@@ -1282,7 +1229,7 @@ object EspnParser {
                 val isVideo = type.equals("Media", ignoreCase = true) || mp4 != null
 
                 val item = NewsArticle(
-                    id = "${league.id}_${a.optString("dataSourceIdentifier", "art_$i")}",
+                    id = "${league.id}_${a.optString("dataSourceIdentifier").ifBlank { "art_$i" }}",
                     league = league,
                     headline = headline,
                     description = a.optString("description", "").trim(),
@@ -1290,7 +1237,8 @@ object EspnParser {
                     articleUrl = articleUrl,
                     videoUrl = mp4,
                     publishedDisplay = localizeRelativeTime(a.optString("published", "")),
-                    isVideo = isVideo || mp4 != null
+                    isVideo = isVideo || mp4 != null,
+                    publishedMillis = parseIsoToMillis(a.optString("published", ""))
                 )
                 newsList.add(item)
                 if (mp4 != null) {

@@ -24,7 +24,7 @@ import androidx.compose.material.icons.rounded.VideocamOff
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -207,8 +207,8 @@ fun LiveVideoPlayerCard(
                 style = MaterialTheme.typography.labelLarge,
                 color = Color.White.copy(alpha = 0.94f),
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                maxLines = 2,
+                overflow = TextOverflow.Visible,
                 modifier = Modifier
                     .weight(1f)
                     .padding(end = 8.dp)
@@ -217,7 +217,7 @@ fun LiveVideoPlayerCard(
                 shape = CircleShape,
                 color = Color(0x99090D16),
             ) {
-                IconButton(
+                FilledTonalIconButton(
                     onClick = onClose,
                     modifier = Modifier.testTag("video_close_button")
                 ) {

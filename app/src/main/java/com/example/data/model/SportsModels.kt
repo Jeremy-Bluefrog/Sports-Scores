@@ -70,7 +70,25 @@ enum class SportLeague(
     COLLEGE_BASEBALL("college_baseball", "NCAA 棒球", "NCAA棒", "baseball", "college-baseball", category = SportCategory.BASEBALL, supportsStandings = false),
     NCAAW_VB("ncaaw_vb", "NCAA 女排", "NCAA女排", "volleyball", "womens-college-volleyball", category = SportCategory.VOLLEYBALL, supportsStandings = false),
     NCAAM_VB("ncaam_vb", "NCAA 男排", "NCAA男排", "volleyball", "mens-college-volleyball", category = SportCategory.VOLLEYBALL, supportsStandings = false),
-    NRL("nrl", "NRL 橄欖球", "NRL", "rugby-league", "3", category = SportCategory.RUGBY, supportsStandings = false);
+    NRL("nrl", "NRL 橄欖球", "NRL", "rugby-league", "3", category = SportCategory.RUGBY, supportsStandings = false),
+    J1("j1", "J1 日職足球", "J1", "soccer", "jpn.1", category = SportCategory.SOCCER, isSoccer = true),
+    KLEAGUE("kleague", "K League 韓職", "K聯賽", "soccer", "kor.1", category = SportCategory.SOCCER, isSoccer = true),
+    ALEAGUE("aleague", "A-League 澳職", "澳職", "soccer", "aus.1", category = SportCategory.SOCCER, isSoccer = true),
+    BRASILEIRAO("brasileirao", "巴甲足球", "巴甲", "soccer", "bra.1", category = SportCategory.SOCCER, isSoccer = true),
+    ARGENTINA("argentina", "阿甲足球", "阿甲", "soccer", "arg.1", category = SportCategory.SOCCER, isSoccer = true),
+    CHAMPIONSHIP("championship", "英冠足球", "英冠", "soccer", "eng.2", category = SportCategory.SOCCER, isSoccer = true),
+    UECL("uecl", "歐協聯", "歐協聯", "soccer", "uefa.europa.conf", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    LIBERTADORES("libertadores", "南美自由盃", "自由盃", "soccer", "conmebol.libertadores", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    WORLD_CUP("worldcup", "世界盃足球", "世界盃", "soccer", "fifa.world", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    EURO("euro", "歐國盃足球", "歐國盃", "soccer", "uefa.euro", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    WOMENS_WORLD_CUP("wwc", "女子世界盃", "女足世界盃", "soccer", "fifa.wwc", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    GLEAGUE("gleague", "NBA G League", "G聯盟", "basketball", "nba-development", category = SportCategory.BASKETBALL, supportsStandings = false),
+    FIBA("fiba", "FIBA 世界盃籃球", "FIBA", "basketball", "fiba", category = SportCategory.BASKETBALL, supportsStandings = false),
+    WSL("wsl", "英格蘭女足超級聯賽", "WSL女足", "soccer", "eng.w.1", category = SportCategory.SOCCER, isSoccer = true),
+    LIGAF("ligaf", "西班牙女足聯賽", "Liga F", "soccer", "esp.w.1", category = SportCategory.SOCCER, isSoccer = true),
+    PREMIERE_LIGUE("premiere_ligue", "法國女足聯賽", "法女足", "soccer", "fra.w.1", category = SportCategory.SOCCER, isSoccer = true),
+    UWCL("uwcl", "歐洲女子冠軍聯賽", "女足歐冠", "soccer", "uefa.wchampions", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    BELLATOR("bellator", "Bellator 格鬥", "Bellator", "mma", "bellator", category = SportCategory.MMA, isIndividual = true, supportsStandings = false);
 
     companion object {
         val activeLeagues: List<SportLeague> = entries.filter { it != ALL }
@@ -124,9 +142,11 @@ data class MatchItem(
     val situationText: String? = null,
     val seriesOrRound: String? = null,
     val oddsDisplay: String? = null,
-    val leaderSnippet: String? = null,
-    val updatedAtMillis: Long = System.currentTimeMillis()
+    val leaderSnippet: String? = null
 ) {
+    // Outside the constructor on purpose: a fresh timestamp every poll must not
+    // break equals(), or every card recomposes and Room rewrites every row.
+    var updatedAtMillis: Long = System.currentTimeMillis()
     val scoreSummary: String
         get() = "${awayTeam.abbreviation} ${awayTeam.scoreText} : ${homeTeam.scoreText} ${homeTeam.abbreviation}"
 }
@@ -425,7 +445,8 @@ data class NewsArticle(
     val articleUrl: String?,
     val videoUrl: String?,
     val publishedDisplay: String,
-    val isVideo: Boolean
+    val isVideo: Boolean,
+    val publishedMillis: Long = 0L
 )
 
 @Immutable
@@ -470,7 +491,9 @@ data class AlertSettings(
     val quietStartHour: Int = 23,
     val quietEndHour: Int = 7,
     val reminderLeadMinutes: Int = 30,
-    val hideOdds: Boolean = false
+    val hideOdds: Boolean = false,
+    val keepScreenOnLive: Boolean = false,
+    val hideFinalScores: Boolean = false
 )
 
 @Immutable

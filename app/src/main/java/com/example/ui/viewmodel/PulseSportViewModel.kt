@@ -47,6 +47,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -55,6 +56,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 
+@Immutable
 data class ScoreboardUiState(
     val matches: List<MatchItem> = emptyList(),
     val selectedLeague: SportLeague = SportLeague.ALL,
@@ -68,12 +70,14 @@ data class ScoreboardUiState(
     val errorMessage: String? = null
 )
 
+@Immutable
 data class MatchDetailUiState(
     val isLoading: Boolean = false,
     val detail: MatchDetail? = null,
     val errorMessage: String? = null
 )
 
+@Immutable
 data class TeamScheduleUiState(
     val league: SportLeague = SportLeague.NBA,
     val row: StandingRow? = null,
@@ -82,6 +86,7 @@ data class TeamScheduleUiState(
     val errorMessage: String? = null
 )
 
+@Immutable
 data class StandingsNewsUiState(
     val selectedStandingsLeague: SportLeague = SportLeague.NBA,
     val selectedNewsLeague: SportLeague = SportLeague.ALL,
@@ -204,7 +209,6 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
             LiveNotificationHelper.ensureChannels(application)
         }
         viewModelScope.launch {
-            delay(80)
             refreshScores(isManual = false)
         }
         // Restart polling immediately whenever autoPollSeconds changes
@@ -306,7 +310,7 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
                     if (_scoreboardState.value.selectedDateOffset != requestedOffset) return@onSuccess
                     consecutiveFailures = 0
                     lastFetchMillis = System.currentTimeMillis()
-                    val timeStr = timeFormatter.get()!!.format(lastFetchMillis)
+                    val timeStr = requireNotNull(timeFormatter.get()).format(lastFetchMillis)
                     _scoreboardState.update { state ->
                         state.copy(
                             matches = matches,
@@ -320,9 +324,10 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
                     if (!didPrefetchSecondaryTabs) {
                         didPrefetchSecondaryTabs = true
                         viewModelScope.launch {
-                            delay(250)
-                            ensureStandingsLoaded()
-                            ensureNewsLoaded()
+                            // Standings and news are independent: warm them in parallel
+                            // so the second tab is not blocked behind the first.
+                            launch { ensureStandingsLoaded() }
+                            launch { ensureNewsLoaded() }
                         }
                     }
                     // Settle any pending user match picks when games reach FINAL
@@ -487,6 +492,18 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
                         errorMessage = "暫無法載入詳細戰報，仍可查看即時比分"
                     )
                 }
+            // LIVE detail keeps itself fresh instead of freezing at open time.
+            while (isActive) {
+                val current = _detailState.value.detail?.match ?: break
+                if (current.status != MatchStatus.LIVE) break
+                delay(30_000L)
+                repository.fetchMatchDetail(current).onSuccess { fresh ->
+                    // Only apply if the user is still viewing this match.
+                    if (_detailState.value.detail?.match?.id == fresh.match.id) {
+                        _detailState.value = MatchDetailUiState(isLoading = false, detail = fresh)
+                    }
+                }
+            }
         }
     }
 
@@ -951,7 +968,7 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
         if (offset == 0) return null
         val cal = Calendar.getInstance()
         cal.add(Calendar.DAY_OF_YEAR, offset)
-        return ymdFormatter.get()!!.format(cal.time)
+        return requireNotNull(ymdFormatter.get()).format(cal.time)
     }
 
     override fun onCleared() {

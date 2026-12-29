@@ -12,6 +12,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
@@ -23,15 +25,12 @@ import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -71,7 +70,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -102,6 +100,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.MatchStatus
 import com.example.notifications.LiveNotificationHelper
 import com.example.ui.components.BottomProgressiveScrim
+import com.example.ui.components.LocalAnimatedVisibilityScope
+import com.example.ui.components.LocalSharedTransitionScope
 import com.example.ui.components.PredictiveBackDecelerateEasing
 import com.example.ui.components.PredictiveBackGestureController
 import com.example.ui.components.predictiveBackSurface
@@ -119,6 +119,10 @@ import com.example.ui.screens.UnifiedTeamScheduleSheet
 import com.example.ui.theme.PulseSportTheme
 import com.example.ui.viewmodel.PulseSportViewModel
 import dev.chrisbanes.haze.rememberHazeState
+import coil.Coil
+import coil.ImageLoader
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -145,6 +149,11 @@ enum class MainTab(
 
 class MainActivity : ComponentActivity() {
 
+    companion object {
+        @Volatile
+        private var coilLoaderInstalled = false
+    }
+
     private val viewModel: PulseSportViewModel by viewModels()
     private val pendingDeepLinkMatchId = mutableStateOf<String?>(null)
 
@@ -166,6 +175,30 @@ class MainActivity : ComponentActivity() {
             "VulkanRenderer",
             "HW acceleration enabled (vulkan1.1=$hasVulkan11, level1=$hasVulkanLevel1)"
         )
+        // Shared Coil loader: bounded memory/disk caches so team logos, player
+        // headshots and news thumbnails decode once and survive tab switches.
+        // Build it once per process: recreating it on rotation would drop the
+        // warm memory cache and force every logo/headshot to decode again.
+        if (!coilLoaderInstalled) {
+            coilLoaderInstalled = true
+            Coil.setImageLoader(
+                ImageLoader.Builder(this)
+                    .crossfade(150)
+                    .memoryCache {
+                        MemoryCache.Builder(this)
+                            .maxSizePercent(0.12)
+                            .build()
+                    }
+                    .diskCache {
+                        DiskCache.Builder()
+                            .directory(cacheDir.resolve("image_cache"))
+                            .maxSizeBytes(24L * 1024 * 1024)
+                            .build()
+                    }
+                    .respectCacheHeaders(false)
+                    .build()
+            )
+        }
         enableEdgeToEdge()
         handleDeepLink(intent)
 
@@ -262,6 +295,14 @@ private fun PulseSportAppRoot(
     var currentTab by rememberSaveable { mutableStateOf(MainTab.SCORES) }
     val haptic = LocalHapticFeedback.current
     var openMatchId by rememberSaveable { mutableStateOf<String?>(null) }
+    val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+    LaunchedEffect(settings.keepScreenOnLive, openMatchId) {
+        if (settings.keepScreenOnLive && openMatchId != null) {
+            activity?.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            activity?.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
     var showSettings by rememberSaveable { mutableStateOf(false) }
 
     val scoresHazeState = rememberHazeState()
@@ -369,7 +410,15 @@ private fun PulseSportAppRoot(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        val isExpanded = maxWidth >= 700.dp
+        // M3 window size classes: compact <600, medium 600-839 (rail),
+        // expanded 840-1199, large 1200-1599, extra-large >=1600.
+        val isExpanded = maxWidth >= 600.dp
+        val contentMaxWidth = when {
+            maxWidth >= 1600.dp -> 1200.dp
+            maxWidth >= 1200.dp -> 1040.dp
+            else -> null
+        }
+        val viewportWidth = maxWidth
         val viewportHeightPx = with(LocalDensity.current) { maxHeight.toPx().coerceAtLeast(1f) }
 
         PredictiveBackHandler(
@@ -480,8 +529,8 @@ private fun PulseSportAppRoot(
             Row(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
                 AnimatedVisibility(
                     visible = isExpanded && rootKey == "tabs",
-                    enter = expandHorizontally(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(),
-                    exit = shrinkHorizontally(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeOut()
+                    enter = expandHorizontally(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
+                    exit = shrinkHorizontally(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
                 ) {
                     Row(modifier = Modifier.fillMaxHeight()) {
                         NavigationRail(
@@ -512,10 +561,7 @@ private fun PulseSportAppRoot(
                                 )
                             }
                         }
-                        VerticalDivider(
-                            thickness = 0.75.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-                        )
+                        Spacer(modifier = Modifier.width(4.dp))
                     }
                 }
 
@@ -523,8 +569,13 @@ private fun PulseSportAppRoot(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxSize()
+                        // Adaptive: keep content readable on tablet/foldable/landscape
+                        .padding(horizontal = contentMaxWidth?.let { ((viewportWidth - it) / 2).coerceAtLeast(0.dp) } ?: 0.dp)
                 ) {
                     val motionScheme = MaterialTheme.motionScheme
+                    @OptIn(ExperimentalSharedTransitionApi::class)
+                    SharedTransitionLayout {
+                    CompositionLocalProvider(LocalSharedTransitionScope provides this) {
                     rootTransition.AnimatedContent(
                         modifier = Modifier.fillMaxSize(),
                         transitionSpec = {
@@ -557,19 +608,12 @@ private fun PulseSportAppRoot(
                                     enter.togetherWith(exit)
                                 }
                                 toDetail -> {
-                                    (fadeIn(motionScheme.defaultEffectsSpec()) +
-                                        slideInVertically(motionScheme.defaultSpatialSpec()) { it / 18 } +
-                                        scaleIn(motionScheme.defaultSpatialSpec(), initialScale = 0.96f))
-                                        .togetherWith(fadeOut(motionScheme.fastEffectsSpec()))
+                                    // Container transform: card expands into page (shared bounds)
+                                    fadeIn(motionScheme.defaultEffectsSpec())
+                                        .togetherWith(fadeOut(motionScheme.defaultEffectsSpec()))
                                 }
                                 else -> {
-                                    val exit = if (predictiveActive) {
-                                        fadeOut(motionScheme.fastEffectsSpec())
-                                    } else {
-                                        fadeOut(motionScheme.fastEffectsSpec()) +
-                                            slideOutVertically(motionScheme.fastSpatialSpec()) { it / 18 } +
-                                            scaleOut(motionScheme.fastSpatialSpec(), targetScale = 0.96f)
-                                    }
+                                    val exit = fadeOut(motionScheme.defaultEffectsSpec())
                                     fadeIn(motionScheme.fastEffectsSpec()).togetherWith(exit)
                                 }
                             }
@@ -578,6 +622,7 @@ private fun PulseSportAppRoot(
                             }
                         }
                     ) { key ->
+                      CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
                         val isPredictiveExitingSurface = key == predictiveRootSurfaceKey
                         when {
                             key.startsWith("detail:") -> {
@@ -648,7 +693,10 @@ private fun PulseSportAppRoot(
                                     tabTransition.AnimatedContent(
                                         transitionSpec = {
                                             val returningToScores = targetState == MainTab.SCORES && initialState != MainTab.SCORES
-                                            val transform = fadeIn(motionScheme.defaultEffectsSpec()).togetherWith(
+                                            val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                                            val transform = (slideInHorizontally(motionScheme.defaultSpatialSpec()) { dir * it / 10 } +
+                                                fadeIn(motionScheme.defaultEffectsSpec())).togetherWith(
+                                                slideOutHorizontally(motionScheme.fastSpatialSpec()) { -dir * it / 14 } +
                                                 fadeOut(motionScheme.fastEffectsSpec())
                                             )
                                             transform.apply {
@@ -686,6 +734,7 @@ private fun PulseSportAppRoot(
                                                 onTogglePinLeague = viewModel::togglePinLeague,
                                                 hideSpoilers = settings.hideSpoilers,
                                                 hideOdds = settings.hideOdds,
+                                                hideFinalScores = settings.hideFinalScores,
                                                 hazeState = scoresHazeState,
                                                 modifier = tabModifier
                                             )
@@ -762,7 +811,10 @@ private fun PulseSportAppRoot(
                                     }
                                 }
                             }
+                      }
                         }
+                    }
+                    }
                     }
                 }
             }
@@ -797,7 +849,6 @@ private fun ExpressiveFloatingNavBar(
         modifier = modifier,
         shape = CircleShape,
         color = navSurfaceColor.copy(alpha = 0.94f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)),
         tonalElevation = 3.dp,
         shadowElevation = 0.dp
     ) {
@@ -889,7 +940,7 @@ private fun ExpressiveFloatingNavBar(
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.onPrimary,
                                     fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Clip
                                 )
                             }

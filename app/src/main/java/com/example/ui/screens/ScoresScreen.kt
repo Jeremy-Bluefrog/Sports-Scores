@@ -6,13 +6,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -70,18 +64,18 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -90,6 +84,9 @@ import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.material3.carousel.HorizontalCenteredHeroCarousel
+import androidx.compose.material3.carousel.rememberCarouselState
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -104,7 +101,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -131,7 +127,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.model.FavoriteTeam
 import com.example.data.model.FollowedMatch
@@ -191,6 +186,7 @@ fun ScoresScreen(
     onTogglePinLeague: (SportLeague) -> Unit = {},
     hideSpoilers: Boolean = false,
     hideOdds: Boolean = false,
+    hideFinalScores: Boolean = false,
     hazeState: HazeState = rememberHazeState(),
     modifier: Modifier = Modifier
 ) {
@@ -226,8 +222,6 @@ fun ScoresScreen(
     val pinnedSet = remember(pinnedLeagueIds) { pinnedLeagueIds.toSet() }
     val favTeamKeys = remember(favoriteTeams) { favoriteTeams.map { it.teamKey }.toSet() }
     val ambientPrimary = MaterialTheme.colorScheme.primary
-    val ambientSecondary = MaterialTheme.colorScheme.secondary
-    val ambientTertiary = MaterialTheme.colorScheme.tertiary
 
     val matchStats by remember(state.matches) {
         derivedStateOf {
@@ -327,26 +321,33 @@ fun ScoresScreen(
         derivedStateOf { mainListState.firstVisibleItemIndex >= 4 }
     }
     val showFeaturedCarousel = !state.showFollowedOnly &&
+        state.selectedDateOffset == 0 &&
+        (liveList.isNotEmpty() || followedIds.isNotEmpty() || favTeamKeys.isNotEmpty()) &&
         state.selectedLeague == SportLeague.ALL &&
         state.selectedStatusFilter == null &&
         state.searchQuery.isBlank() &&
         !state.isInitialLoading &&
         filteredMatches.isNotEmpty()
-    val featuredMatches = remember(liveList, upcomingList, finalList, showFeaturedCarousel) {
+    val featuredMatches = remember(liveList, upcomingList, finalList, showFeaturedCarousel, followedIds, favTeamKeys, pinnedSet) {
         if (!showFeaturedCarousel) emptyList()
         else {
-            val pool = when {
-                liveList.isNotEmpty() -> liveList
-                upcomingList.isNotEmpty() -> upcomingList
-                else -> finalList
-            }
-            pool.take(1)
+            val pool = liveList + upcomingList + finalList
+            pool.sortedByDescending { m ->
+                var score = 0
+                if (m.id in followedIds) score += 4
+                if ("${m.league.id}_${m.awayTeam.id}" in favTeamKeys || "${m.league.id}_${m.homeTeam.id}" in favTeamKeys) score += 3
+                if (m.league.id in pinnedSet) score += 2
+                if (m.status == MatchStatus.LIVE) score += 1
+                score
+            }.take(3)
         }
     }
     val featuredIds = remember(featuredMatches) { featuredMatches.map { it.id }.toSet() }
-    val displayLiveList = remember(liveList, featuredIds) { liveList.filter { it.id !in featuredIds } }
-    val displayUpcomingList = remember(upcomingList, featuredIds) { upcomingList.filter { it.id !in featuredIds } }
-    val displayFinalList = remember(finalList, featuredIds) { finalList.filter { it.id !in featuredIds } }
+    val displayLiveList = remember(liveList, featuredIds) { liveList.filter { it.id !in featuredIds }.distinctBy { it.id } }
+    val displayUpcomingList = remember(upcomingList, featuredIds) { upcomingList.filter { it.id !in featuredIds }.distinctBy { it.id } }
+    val displayFinalList = remember(finalList, featuredIds, hideFinalScores) {
+        if (hideFinalScores) emptyList() else finalList.filter { it.id !in featuredIds }.distinctBy { it.id }
+    }
 
     LaunchedEffect(state.selectedDateOffset, state.selectedLeague) {
         if (mainListState.firstVisibleItemIndex > 1) {
@@ -358,29 +359,6 @@ fun ScoresScreen(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .drawBehind {
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(ambientPrimary.copy(alpha = 0.12f), Color.Transparent),
-                        center = Offset(size.width * 0.18f, 0f),
-                        radius = size.width * 0.85f
-                    )
-                )
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(ambientSecondary.copy(alpha = 0.08f), Color.Transparent),
-                        center = Offset(size.width * 0.88f, size.height * 0.14f),
-                        radius = size.width * 0.72f
-                    )
-                )
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(ambientTertiary.copy(alpha = 0.05f), Color.Transparent),
-                        center = Offset(size.width * 0.5f, size.height * 0.44f),
-                        radius = size.width * 0.88f
-                    )
-                )
-            }
     ) {
         val pullRefreshState = rememberPullToRefreshState()
         PullToRefreshBox(
@@ -407,8 +385,8 @@ fun ScoresScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .hazeSource(hazeState),
-                contentPadding = PaddingValues(top = headerHeightDp + 4.dp, bottom = navBarBottom + 98.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                contentPadding = PaddingValues(top = headerHeightDp + 12.dp, bottom = navBarBottom + 98.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 item(key = "date_switcher") {
                     DateSwitcherStrip(
@@ -508,7 +486,7 @@ fun ScoresScreen(
                                             style = MaterialTheme.typography.labelLarge,
                                             fontWeight = FontWeight.Bold,
                                             color = toggleFg,
-                                            maxLines = 1
+                                            maxLines = 2
                                         )
                                     }
                                 }
@@ -533,29 +511,28 @@ fun ScoresScreen(
 
                 if (featuredMatches.isNotEmpty()) {
                     item(key = "featured_carousel", contentType = "featured_carousel") {
-                        val carouselState = rememberLazyListState()
-                        val snapFling = rememberSnapFlingBehavior(lazyListState = carouselState)
-                        LazyRow(
+                        Column {
+                        val carouselState = rememberCarouselState { featuredMatches.size }
+                        HorizontalCenteredHeroCarousel(
                             state = carouselState,
-                            flingBehavior = snapFling,
+                            preferredItemWidth = 324.dp,
+                            itemSpacing = 12.dp,
                             contentPadding = PaddingValues(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 2.dp, bottom = 8.dp)
-                        ) {
-                            items(featuredMatches, key = { "hero_${it.id}" }) { heroMatch ->
-                                val widthFraction = if (featuredMatches.size == 1) 1f else 0.88f
-                                FeaturedLiveHeroCard(
-                                    match = heroMatch,
-                                    isFollowed = heroMatch.id in followedIds,
-                                    onWatchClick = { onOpenMatch(heroMatch.id) },
-                                    onToggleFollow = { onToggleFollow(heroMatch) },
-                                    applyHorizontalPadding = false,
-                                    hideSpoilers = hideSpoilers,
-                                    modifier = Modifier.fillParentMaxWidth(widthFraction)
-                                )
-                            }
+                                .padding(top = 6.dp, bottom = 14.dp)
+                        ) { index ->
+                            val heroMatch = featuredMatches[index]
+                            FeaturedLiveHeroCard(
+                                match = heroMatch,
+                                isFollowed = heroMatch.id in followedIds,
+                                onWatchClick = { onOpenMatch(heroMatch.id) },
+                                onToggleFollow = { onToggleFollow(heroMatch) },
+                                applyHorizontalPadding = false,
+                                hideSpoilers = hideSpoilers,
+                                modifier = Modifier.maskClip(RoundedCornerShape(28.dp))
+                            )
+                        }
                         }
                     }
                 }
@@ -620,7 +597,7 @@ fun ScoresScreen(
                                 title = strings.sectionLive,
                                 badge = "${displayLiveList.size}",
                                 isLive = true,
-                                modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
+                                modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
                             )
                         }
                         itemsIndexed(displayLiveList, key = { _, m -> m.id }, contentType = { _, _ -> "match_card" }) { idx, match ->
@@ -635,7 +612,7 @@ fun ScoresScreen(
                                 hideOdds = hideOdds,
                                 modifier = Modifier
                                     .padding(horizontal = 16.dp)
-                                    .animateItem()
+                                    .animateItem(fadeInSpec = MaterialTheme.motionScheme.fastEffectsSpec(), fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec(), placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec())
                             )
                         }
                     }
@@ -646,8 +623,7 @@ fun ScoresScreen(
                                 title = strings.sectionUpcoming,
                                 badge = "${displayUpcomingList.size}",
                                 isLive = false,
-                                sectionIcon = Icons.Rounded.Schedule,
-                                modifier = Modifier.padding(top = if (displayLiveList.isNotEmpty()) 12.dp else 4.dp, bottom = 2.dp)
+                                modifier = Modifier.padding(top = if (displayLiveList.isNotEmpty()) 20.dp else 8.dp, bottom = 4.dp)
                             )
                         }
                         itemsIndexed(displayUpcomingList, key = { _, m -> m.id }, contentType = { _, _ -> "match_card" }) { idx, match ->
@@ -662,7 +638,7 @@ fun ScoresScreen(
                                 hideOdds = hideOdds,
                                 modifier = Modifier
                                     .padding(horizontal = 16.dp)
-                                    .animateItem()
+                                    .animateItem(fadeInSpec = MaterialTheme.motionScheme.fastEffectsSpec(), fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec(), placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec())
                             )
                         }
                     }
@@ -673,8 +649,7 @@ fun ScoresScreen(
                                 title = strings.sectionFinal,
                                 badge = "${displayFinalList.size}",
                                 isLive = false,
-                                sectionIcon = Icons.Rounded.CheckCircleOutline,
-                                modifier = Modifier.padding(top = if (displayLiveList.isNotEmpty() || displayUpcomingList.isNotEmpty()) 12.dp else 4.dp, bottom = 2.dp)
+                                modifier = Modifier.padding(top = if (displayLiveList.isNotEmpty() || displayUpcomingList.isNotEmpty()) 20.dp else 8.dp, bottom = 4.dp)
                             )
                         }
                         itemsIndexed(displayFinalList, key = { _, m -> m.id }, contentType = { _, _ -> "match_card" }) { idx, match ->
@@ -689,7 +664,7 @@ fun ScoresScreen(
                                 hideOdds = hideOdds,
                                 modifier = Modifier
                                     .padding(horizontal = 16.dp)
-                                    .animateItem()
+                                    .animateItem(fadeInSpec = MaterialTheme.motionScheme.fastEffectsSpec(), fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec(), placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec())
                             )
                         }
                     }
@@ -723,11 +698,11 @@ fun ScoresScreen(
                 ) {
                     Text(
                         text = strings.appName,
-                        style = MaterialTheme.typography.headlineLarge,
+                        style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onBackground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        maxLines = 2,
+                        overflow = TextOverflow.Visible,
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
                             .clickable {
@@ -749,33 +724,10 @@ fun ScoresScreen(
                         }
                     }
                     val liveCount = liveList.size
-                    val upcomingCount = upcomingList.size
-                    val finalCount = finalList.size
-                    val breakdownParts = buildList {
-                        if (state.selectedLeague != SportLeague.ALL) {
-                            add(state.selectedLeague.localizedShortName(strings.language))
-                        }
-                        add(dateLabel)
-                        if (liveCount > 0) add(String.format(mastheadLocale, strings.statusLive, liveCount))
-                        if (upcomingCount > 0) add(String.format(mastheadLocale, strings.statusUpcoming, upcomingCount))
-                        if (finalCount > 0) add(String.format(mastheadLocale, strings.statusFinal, finalCount))
-                        if (liveCount == 0 && upcomingCount == 0 && finalCount == 0) {
-                            add(String.format(mastheadLocale, strings.totalMatchesFormat, dateLabel, 0))
-                        }
-                        val rawClock = Regex("\\d{1,2}:\\d{2}(?::\\d{2})?")
-                            .find(state.lastUpdatedLabel)
-                            ?.value
-                            .orEmpty()
-                        val syncClock = if (rawClock.count { it == ':' } >= 2) {
-                            rawClock.substringBeforeLast(':')
-                        } else {
-                            rawClock
-                        }
-                        if (syncClock.isNotBlank() && state.matches.isNotEmpty()) {
-                            add(syncClock)
-                        }
-                    }.distinct()
-                    val summaryText = breakdownParts.joinToString(" · ")
+                    val summaryText = listOfNotNull(
+                        dateLabel,
+                        if (liveCount > 0) String.format(mastheadLocale, strings.statusLive, liveCount) else null
+                    ).joinToString(" · ")
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -795,14 +747,14 @@ fun ScoresScreen(
                             text = summaryText,
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            maxLines = 2,
+                            overflow = TextOverflow.Visible
                         )
                     }
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
+                    FilledTonalIconButton(
                         onClick = {
                             val next = !searchExpanded
                             searchExpanded = next
@@ -831,14 +783,14 @@ fun ScoresScreen(
 
             AnimatedVisibility(
                 visible = searchExpanded,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
+                enter = expandVertically(searchMotionScheme.defaultSpatialSpec()) + fadeIn(searchMotionScheme.defaultEffectsSpec()),
+                exit = shrinkVertically(searchMotionScheme.fastSpatialSpec()) + fadeOut(searchMotionScheme.fastEffectsSpec())
             ) {
                 val focusRequester = remember { FocusRequester() }
                 LaunchedEffect(Unit) {
                     focusRequester.requestFocus()
                 }
-                OutlinedTextField(
+                TextField(
                     value = state.searchQuery,
                     onValueChange = onSearchChange,
                     placeholder = { Text(strings.searchPlaceholder) },
@@ -854,11 +806,12 @@ fun ScoresScreen(
                     },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = Color.Transparent
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                        disabledIndicatorColor = Color.Transparent
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1012,21 +965,24 @@ private fun DateSwitcherStrip(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                items(offsets, key = { it }) { offset ->
+                items(offsets, key = { it }, contentType = { "date_chip" }) { offset ->
                     val selected = selectedOffset == offset
-                    val label = when (offset) {
-                        -1 -> strings.yesterday
-                        0 -> strings.today
-                        1 -> strings.tomorrow
-                        else -> {
-                            val cal = java.util.Calendar.getInstance().apply {
-                                add(java.util.Calendar.DAY_OF_YEAR, offset)
+                    val label = remember(offset, strings, stripLocale) {
+                        when (offset) {
+                            -1 -> strings.yesterday
+                            0 -> strings.today
+                            1 -> strings.tomorrow
+                            else -> {
+                                val cal = java.util.Calendar.getInstance().apply {
+                                    add(java.util.Calendar.DAY_OF_YEAR, offset)
+                                }
+                                java.text.SimpleDateFormat("M/d", stripLocale).format(cal.time)
                             }
-                            java.text.SimpleDateFormat("M/d", stripLocale).format(cal.time)
                         }
                     }
                     val bgColor by animateColorAsState(
                         targetValue = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                         label = "date_chip_bg"
                     )
                     Box(
@@ -1062,7 +1018,7 @@ private fun DateSwitcherStrip(
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant
                                 },
-                                maxLines = 1
+                                maxLines = 2
                             )
                         }
                     }
@@ -1143,75 +1099,55 @@ private fun SectionLabelHeader(
             .fillMaxWidth()
             .padding(horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            if (isLive) {
-                PulsingLiveDot(size = 7.dp, color = liveColor)
-            } else if (sectionIcon != null) {
-                Icon(
-                    imageVector = sectionIcon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                    modifier = Modifier.size(15.dp)
-                )
-            }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.ExtraBold
-            )
+        if (isLive) {
+            PulsingLiveDot(size = 7.dp, color = liveColor)
         }
-        Surface(
-            shape = CircleShape,
-            color = if (isLive) liveColor.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceContainerHigh
-        ) {
-            Text(
-                text = badge,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                color = if (isLive) liveColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
-            )
-        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.ExtraBold
+        )
+        Text(
+            text = badge,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = if (isLive) liveColor else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+        )
     }
 }
 
 @Composable
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 private fun MatchCardSkeletonList(hint: String) {
-    val transition = rememberInfiniteTransition(label = "skeleton_pulse")
-    val shimmerAlpha = transition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 0.75f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 850, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "skeleton_alpha"
-    )
+    // No infinite shimmer: a constant alpha pulse recomposes every frame while
+    // loading. Static tonal blocks plus the expressive contained indicator
+    // read calmer and cost nothing per frame.
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Text(
-            text = hint,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
-        )
+        ) {
+            ContainedLoadingIndicator(modifier = Modifier.size(28.dp))
+            Text(
+                text = hint,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+            )
+        }
         repeat(4) { idx ->
             Surface(
                 shape = segmentedListItemShape(idx, 4),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer { alpha = shimmerAlpha.value }
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),

@@ -1398,6 +1398,7 @@ fun SportLeague.localizedDisplayName(lang: AppLanguage): String = when (lang) {
         SportLeague.NCAAW_VB -> "NCAA Women's Volleyball"
         SportLeague.NCAAM_VB -> "NCAA Men's Volleyball"
         SportLeague.NRL -> "NRL Rugby"
+        else -> displayName
     }
     AppLanguage.JA -> when (this) {
         SportLeague.ALL -> "すべて"

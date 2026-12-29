@@ -43,53 +43,13 @@ object EspnExtrasParser {
     }
 
     fun buildHeadshotCandidates(athlete: JSONObject, league: SportLeague?): List<String> {
-        val out = LinkedHashSet<String>()
-        fun add(url: String?) {
-            normalizeHttps(url)?.let { out.add(it) }
-        }
-
-        val headshotObj = athlete.optJSONObject("headshot")
-        if (headshotObj != null) {
-            add(headshotObj.optString("href"))
-            add(headshotObj.optString("alt"))
-        }
-        val rawHeadshot = athlete.opt("headshot") as? String
-        add(rawHeadshot)
-        add(athlete.optJSONObject("photo")?.optString("href"))
-        add(athlete.optString("photo").takeIf { it.contains("http") })
-        add(athlete.optString("portrait").takeIf { it.contains("http") })
-
-        athlete.optJSONArray("images")?.let { images ->
-            for (i in 0 until images.length()) {
-                val obj = images.optJSONObject(i) ?: continue
-                add(obj.optString("href"))
-                add(obj.optString("url"))
-            }
-        }
-
-        val athleteId = athlete.optString("id").trim()
-        if (athleteId.isNotEmpty() && athleteId.all { it.isDigit() } && league != null) {
-            val primaryBucket = leagueHeadshotBucket(league)
-            if (primaryBucket != null) {
-                val full = "https://a.espncdn.com/i/headshots/$primaryBucket/players/full/$athleteId.png"
-                add(full)
-                add("https://a.espncdn.com/combiner/i?img=/i/headshots/$primaryBucket/players/full/$athleteId.png&w=200&h=200&cb=1")
-            }
-            if (league == SportLeague.F1 || league == SportLeague.INDYCAR || league == SportLeague.NASCAR) {
-                add("https://a.espncdn.com/i/headshots/rpm/players/full/$athleteId.png")
-            }
-            if (league == SportLeague.UFC || league == SportLeague.PFL) {
-                add("https://a.espncdn.com/i/headshots/mma/players/full/$athleteId.png")
-            }
-            if (league == SportLeague.EPL || league == SportLeague.UCL || league == SportLeague.LALIGA ||
-                league == SportLeague.SERIEA || league == SportLeague.BUNDESLIGA || league == SportLeague.LIGUE1 ||
-                league == SportLeague.MLS || league == SportLeague.UEL || league == SportLeague.FACUP
-            ) {
-                add("https://a.espncdn.com/i/headshots/soccer/players/full/$athleteId.png")
-            }
-        }
-
-        return out.toList()
+        // Only ESPN's current headshot for this athlete (current team jersey).
+        // No constructed bucket URLs, images array, or other sources: those can
+        // show an old team. No current headshot -> UI shows initials.
+        val href = athlete.optJSONObject("headshot")?.optString("href")
+            ?: (athlete.opt("headshot") as? String)
+        val url = normalizeHttps(href) ?: return emptyList()
+        return if (url.contains("espncdn.com")) listOf(url) else emptyList()
     }
 
     private fun leagueHeadshotBucket(league: SportLeague): String? = when (league) {

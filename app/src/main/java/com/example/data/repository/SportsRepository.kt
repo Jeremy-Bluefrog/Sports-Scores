@@ -188,7 +188,9 @@ class SportsRepository(
                 quietStartHour = it.quietStartHour,
                 quietEndHour = it.quietEndHour,
                 reminderLeadMinutes = it.reminderLeadMinutes,
-                hideOdds = it.hideOdds
+                hideOdds = it.hideOdds,
+                keepScreenOnLive = it.keepScreenOnLive,
+                hideFinalScores = it.hideFinalScores
             )
         } ?: AlertSettings()
     }
@@ -256,10 +258,22 @@ class SportsRepository(
                     }.awaitAll()
                 }
                 val resultsMap = LinkedHashMap<String, MatchItem>()
-                for ((_, list) in fetchedPerLeague) {
+                for ((league, list) in fetchedPerLeague) {
                     if (list != null) {
                         succeededLeagues++
-                        list.forEach { resultsMap[it.id] = it }
+                        list.forEach { item ->
+                            // Reuse the previous instance when nothing changed so
+                            // Compose can skip the card entirely.
+                            val prev = previousSnapshots[item.id]
+                            resultsMap[item.id] = if (prev != null && prev == item) prev else item
+                        }
+                    } else if (isToday) {
+                        // One league failing must not make its matches vanish for a
+                        // poll cycle; keep the recent snapshot until it recovers.
+                        val cutoff = now - 30L * 60L * 1000L
+                        previousSnapshots.values
+                            .filter { it.league == league && it.updatedAtMillis >= cutoff }
+                            .forEach { resultsMap[it.id] = it }
                     }
                 }
                 val results = resultsMap.values.toList()
@@ -280,11 +294,17 @@ class SportsRepository(
                 val alerts = if (isToday && results.isNotEmpty()) {
                     val nowTs = System.currentTimeMillis()
                     val emitted = detectAlerts(results)
+                    // Only rows that actually changed (or whose cache timestamp is
+                    // getting old) go back to Room; unchanged rows stay untouched.
+                    val changed = results.filter { item ->
+                        val prev = previousSnapshots[item.id]
+                        prev == null || prev != item || nowTs - prev.updatedAtMillis > 24L * 3600L * 1000L
+                    }
                     // Merge rather than clear so transient single-league failures never drop alert baselines
                     results.forEach { previousSnapshots[it.id] = it }
                     val shouldPrune = nowTs - lastPruneMillis >= PRUNE_INTERVAL_MS
                     val cacheCutoff = if (shouldPrune) nowTs - 48L * 3600L * 1000L else null
-                    db.matchCacheDao().upsertAndPrune(results.map { it.toEntity() }, cacheCutoff)
+                    db.matchCacheDao().upsertAndPrune(changed.map { it.toEntity() }, cacheCutoff)
                     if (shouldPrune) {
                         lastPruneMillis = nowTs
                         val snapCutoff = nowTs - 48L * 3600L * 1000L
@@ -306,7 +326,7 @@ class SportsRepository(
                     )
                 )
                 if (!isToday && dateParam != null) {
-                    val todayKey = ymdFormatter.get()!!.format(Calendar.getInstance().time)
+                    val todayKey = requireNotNull(ymdFormatter.get()).format(Calendar.getInstance().time)
                     val ttl = if (dateParam < todayKey) PAST_DATE_TTL_MS else FUTURE_DATE_TTL_MS
                     scoreboardDateCache[dateParam] = CacheEntry(sorted, System.currentTimeMillis() + ttl)
                 }
@@ -442,7 +462,7 @@ class SportsRepository(
 
                 if (league == SportLeague.SWIMMING) {
                     val swimLists = fetchSwimmingNews(maxPerFeed = 12)
-                    val articles = interleaveRoundRobin(swimLists).distinctBy { it.id }
+                    val articles = interleaveRoundRobin(swimLists).distinctBy { it.articleUrl ?: it.headline }
                     val pair = articles to emptyList<HighlightVideo>()
                     if (articles.isNotEmpty()) {
                         newsCache[league.id] = CacheEntry(pair, now + NEWS_TTL_MS)
@@ -490,7 +510,9 @@ class SportsRepository(
                     swimJob?.let { results.add(it.await()) }
                     results
                 }
-                val articles = interleaveRoundRobin(pairs.map { it.first }).distinctBy { it.id }
+                val articles = pairs.flatMap { it.first }
+                    .distinctBy { it.articleUrl ?: it.headline }
+                    .sortedByDescending { it.publishedMillis }
                 val videos = interleaveRoundRobin(pairs.map { it.second }).distinctBy { it.id }
                 val pair = articles to videos
                 if (articles.isNotEmpty() || videos.isNotEmpty()) {
@@ -535,7 +557,7 @@ class SportsRepository(
     }
 
     private fun buildUpcomingDateRange(daysAhead: Int): String {
-        val fmt = ymdFormatter.get()!!
+        val fmt = requireNotNull(ymdFormatter.get())
         val cal = Calendar.getInstance()
         val start = fmt.format(cal.time)
         cal.add(Calendar.DAY_OF_YEAR, daysAhead)
@@ -875,7 +897,9 @@ class SportsRepository(
                 quietStartHour = settings.quietStartHour,
                 quietEndHour = settings.quietEndHour,
                 reminderLeadMinutes = settings.reminderLeadMinutes,
-                hideOdds = settings.hideOdds
+                hideOdds = settings.hideOdds,
+                keepScreenOnLive = settings.keepScreenOnLive,
+                hideFinalScores = settings.hideFinalScores
             )
         )
     }
@@ -1027,7 +1051,6 @@ class SportsRepository(
         situationText = situationText,
         seriesOrRound = seriesOrRound,
         oddsDisplay = oddsDisplay,
-        leaderSnippet = leaderSnippet,
-        updatedAtMillis = updatedAtMillis
-    )
+        leaderSnippet = leaderSnippet
+    ).also { it.updatedAtMillis = updatedAtMillis }
 }

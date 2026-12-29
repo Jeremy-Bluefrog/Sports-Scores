@@ -39,7 +39,7 @@ fun ProgressiveGlassHeader(
     hazeState: HazeState,
     isScrolled: Boolean,
     modifier: Modifier = Modifier,
-    blurRadius: Dp = 20.dp,
+    blurRadius: Dp = 14.dp,
     tintAlpha: Float = 0.86f,
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -106,7 +106,7 @@ fun ProgressiveGlassHeader(
 fun BoxScope.BottomProgressiveScrim(
     hazeState: HazeState? = null,
     extraHeight: Dp = 112.dp,
-    blurRadius: Dp = 20.dp,
+    blurRadius: Dp = 14.dp,
     modifier: Modifier = Modifier
 ) {
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()

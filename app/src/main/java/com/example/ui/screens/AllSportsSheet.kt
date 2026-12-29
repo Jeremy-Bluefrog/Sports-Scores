@@ -4,9 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -55,14 +53,13 @@ import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -233,7 +230,7 @@ internal fun AllSportsSheet(
     // Quick sport category filter chip (null = show all categories)
     var activeCategory by remember { mutableStateOf<SportCategory?>(null) }
     // Track collapsed sport categories for animated accordion fold/unfold
-    var collapsedCategories by remember { mutableStateOf<Set<SportCategory>>(emptySet()) }
+    var collapsedCategories by remember { mutableStateOf<Set<SportCategory>>(SportLeague.activeCategories.toSet()) }
 
     val leaguesByCategory = remember { SportLeague.activeLeagues.groupBy { it.category } }
 
@@ -291,7 +288,7 @@ internal fun AllSportsSheet(
     }
 
     val visibleCategories = remember(activeCategory, sortedCategories, filteredLeaguesByCategory, normalizedQuery) {
-        val base = if (activeCategory == null) sortedCategories else listOf(activeCategory!!)
+        val base = if (activeCategory == null) sortedCategories else listOfNotNull(activeCategory)
         if (normalizedQuery.isEmpty()) base else base.filter { it in filteredLeaguesByCategory }
     }
 
@@ -390,8 +387,8 @@ internal fun AllSportsSheet(
                             text = strings.sportsSheetHint,
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            maxLines = 2,
+                            overflow = TextOverflow.Visible
                         )
                     }
                     val allSelected = selectedLeague == SportLeague.ALL
@@ -457,15 +454,15 @@ internal fun AllSportsSheet(
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 10.dp)
             ) {
-                OutlinedTextField(
+                TextField(
                     value = leagueQuery,
                     onValueChange = { leagueQuery = it },
                     placeholder = {
                         Text(
                             text = copy.searchLeaguesHint,
                             style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            maxLines = 2,
+                            overflow = TextOverflow.Visible
                         )
                     },
                     singleLine = true,
@@ -533,11 +530,12 @@ internal fun AllSportsSheet(
                     },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-                    colors = OutlinedTextFieldDefaults.colors(
+                    colors = TextFieldDefaults.colors(
                         focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                         unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = Color.Transparent
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                        disabledIndicatorColor = Color.Transparent
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -599,8 +597,8 @@ internal fun AllSportsSheet(
                                             text = label,
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Visible
                                         )
                                     }
                                 },
@@ -621,29 +619,28 @@ internal fun AllSportsSheet(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             if (followedCount > 0 || showFollowedOnly) {
-                                FilterChip(
-                                    selected = showFollowedOnly,
-                                    onClick = {
+                                ToggleButton(
+                                    checked = showFollowedOnly,
+                                    onCheckedChange = {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         onToggleFollowedOnly()
                                     },
-                                    shape = CircleShape,
-                                    border = null,
-                                    label = {
-                                        Text(
-                                            text = "${strings.followedChipPrefix} · $followedCount",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = if (showFollowedOnly) FontWeight.Bold else FontWeight.Medium,
-                                            maxLines = 1
-                                        )
-                                    },
-                                    colors = FilterChipDefaults.filterChipColors(
+                                                    colors = ToggleButtonDefaults.colors(
                                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
                                     ),
-                                    modifier = Modifier.testTag("sheet_followed_toggle")
-                                )
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                                    modifier = Modifier.height(40.dp).testTag("sheet_followed_toggle")
+                                ) {
+                                    Text(
+                                        text = "${strings.followedChipPrefix} · $followedCount",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (showFollowedOnly) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 2
+                                    )
+                                }
                             }
                             Spacer(modifier = Modifier.weight(1f))
                             if (hasAnyFilter) {
@@ -670,7 +667,7 @@ internal fun AllSportsSheet(
                                         text = copy.resetFilters,
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1
+                                        maxLines = 2
                                     )
                                 }
                             }
@@ -697,7 +694,7 @@ internal fun AllSportsSheet(
                                         text = if (allCollapsed) copy.expandAll else copy.collapseAll,
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1
+                                        maxLines = 2
                                     )
                                 }
                             }
@@ -737,7 +734,7 @@ internal fun AllSportsSheet(
                             }
                         )
                     }
-                    items(sortedCategories, key = { it.name }) { cat ->
+                    items(sortedCategories, key = { it.name }, contentType = { "sport_category" }) { cat ->
                         val catLive = categoryLiveTotals[cat] ?: 0
                         val repLeague = leaguesByCategory[cat]?.firstOrNull()
                         CategoryFilterPill(
@@ -970,7 +967,7 @@ private fun PinnedLeaguesSection(
             contentPadding = PaddingValues(horizontal = 2.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            items(leagues, key = { "pin_chip_${it.id}" }) { lg ->
+            items(leagues, key = { "pin_chip_${it.id}" }, contentType = { "pin_chip" }) { lg ->
                 val isSelected = selectedLeague == lg
                 val live = liveCounts[lg] ?: 0
                 val total = totalCounts[lg] ?: 0
@@ -1023,7 +1020,7 @@ private fun PinnedLeaguesSection(
                             } else {
                                 MaterialTheme.colorScheme.onPrimaryContainer
                             },
-                            maxLines = 1
+                            maxLines = 2
                         )
                         if (live > 0) {
                             PulsingLiveDot(
@@ -1042,7 +1039,7 @@ private fun PinnedLeaguesSection(
                                 }
                             )
                         }
-                        IconButton(
+                        FilledTonalIconButton(
                             onClick = { onTogglePin(lg) },
                             modifier = Modifier.testTag("sheet_unpin_chip_${lg.id}")
                         ) {
@@ -1072,16 +1069,14 @@ private fun SheetStaggeredEntry(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
+    val entryMotionScheme = MaterialTheme.motionScheme
     val progress = remember { Animatable(if (delayMs == 0L && offsetYPx <= 14f) 1f else 0f) }
     LaunchedEffect(visible) {
         if (visible && progress.value < 1f) {
             if (delayMs > 0) delay(delayMs)
             progress.animateTo(
                 targetValue = 1f,
-                animationSpec = spring(
-                    dampingRatio = 0.82f,
-                    stiffness = Spring.StiffnessMediumLow
-                )
+animationSpec = entryMotionScheme.defaultSpatialSpec()
             )
         }
     }
@@ -1174,7 +1169,7 @@ private fun CategoryFilterPill(
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                     color = fgColor,
-                    maxLines = 1
+                    maxLines = 2
                 )
                 if (liveCount > 0) {
                     Row(
@@ -1329,7 +1324,7 @@ private fun SportCategorySection(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 2.dp)
+                    .padding(top = 2.dp, start = 24.dp)
             ) {
                 leagues.forEachIndexed { idx, lg ->
                     val selected = selectedLeague == lg
@@ -1425,14 +1420,11 @@ private fun AnimatedLeagueRow(
             pinPunch.snapTo(1f)
             pinPunch.animateTo(
                 targetValue = if (isPinned) 1.32f else 0.82f,
-                animationSpec = spring(stiffness = Spring.StiffnessHigh)
+                animationSpec = motionScheme.fastSpatialSpec()
             )
             pinPunch.animateTo(
                 targetValue = 1f,
-                animationSpec = spring(
-                    dampingRatio = 0.5f,
-                    stiffness = Spring.StiffnessMedium
-                )
+animationSpec = motionScheme.defaultSpatialSpec()
             )
         }
     }
@@ -1475,8 +1467,8 @@ private fun AnimatedLeagueRow(
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 color = contentColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                maxLines = 2,
+                overflow = TextOverflow.Visible,
                 modifier = Modifier.weight(1f)
             )
             AnimatedVisibility(
@@ -1506,7 +1498,7 @@ private fun AnimatedLeagueRow(
                 modifier = Modifier.padding(horizontal = 6.dp)
             )
             if (league.supportsScoreboard) {
-                IconButton(
+                FilledTonalIconButton(
                     onClick = onTogglePin,
                     modifier = Modifier.testTag("sheet_pin_${league.id}")
                 ) {

@@ -41,6 +41,7 @@ import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -77,6 +78,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.request.CachePolicy
+import coil.request.ImageRequest
 import com.example.data.model.AlertSettings
 import com.example.data.model.MatchStatus
 import com.example.data.model.TeamScheduleGame
@@ -122,8 +125,8 @@ fun BorderlessSearchField(
                         text = placeholder,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        maxLines = 2,
+                        overflow = TextOverflow.Visible
                     )
                 }
                 BasicTextField(
@@ -375,7 +378,7 @@ fun ReminderLeadTimeCard(
                                 interactionSource = interactions[idx],
                                 modifier = Modifier.weight(1f).animateWidth(interactions[idx])
                             ) {
-                                Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                                Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                             }
                         },
                         menuContent = { menu ->
@@ -420,7 +423,8 @@ fun UnifiedTeamScheduleSheet(
     ModalBottomSheet(
         onDismissRequest = onCloseTeamSchedule,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
     ) {
         Column(
             modifier = Modifier
@@ -452,8 +456,15 @@ fun UnifiedTeamScheduleSheet(
                         val logoUrl = info?.logoUrl ?: selectedRow.logoUrl
                         Box(contentAlignment = Alignment.Center) {
                             if (!logoUrl.isNullOrBlank()) {
+                                val logoContext = LocalContext.current
+                                val logoRequest = remember(logoUrl, logoContext) {
+                                    ImageRequest.Builder(logoContext)
+                                        .data(logoUrl).size(160).crossfade(150)
+                                        .memoryCachePolicy(CachePolicy.ENABLED)
+                                        .diskCachePolicy(CachePolicy.ENABLED).build()
+                                }
                                 AsyncImage(
-                                    model = logoUrl,
+                                    model = logoRequest,
                                     contentDescription = selectedRow.teamName,
                                     contentScale = ContentScale.Fit,
                                     modifier = Modifier.fillMaxSize().padding(7.dp)
@@ -468,8 +479,8 @@ fun UnifiedTeamScheduleSheet(
                             text = info?.teamName ?: selectedRow.teamName,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.ExtraBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            maxLines = 2,
+                            overflow = TextOverflow.Visible
                         )
                         val rankPrefix = if (selectedRow.rank > 0) "#${selectedRow.rank} · " else ""
                         val sub = listOfNotNull(
@@ -548,8 +559,8 @@ fun UnifiedTeamScheduleSheet(
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold,
                                             color = if (selected) contrastOnAccent(teamAccent) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Visible
                                         )
                                     }
                                 }
@@ -648,7 +659,11 @@ private fun UnifiedScheduleGameRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (!game.opponentLogoUrl.isNullOrBlank()) {
-                AsyncImage(model = game.opponentLogoUrl, contentDescription = game.opponentName, contentScale = ContentScale.Fit, modifier = Modifier.size(28.dp))
+                val oppContext = LocalContext.current
+                val oppRequest = remember(game.opponentLogoUrl, oppContext) {
+                    ImageRequest.Builder(oppContext).data(game.opponentLogoUrl).size(96).crossfade(150).memoryCachePolicy(CachePolicy.ENABLED).diskCachePolicy(CachePolicy.ENABLED).build()
+                }
+                AsyncImage(model = oppRequest, contentDescription = game.opponentName, contentScale = ContentScale.Fit, modifier = Modifier.size(28.dp))
             } else {
                 Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.size(28.dp)) {
                     Box(contentAlignment = Alignment.Center) {
@@ -657,9 +672,9 @@ private fun UnifiedScheduleGameRow(
                 }
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text("${if (game.isHome) "vs" else "@"} ${game.opponentName}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${if (game.isHome) "vs" else "@"} ${game.opponentName}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Visible)
                 val meta = listOf(game.dateLabel, game.venue).filter { it.isNotBlank() }.joinToString(" · ")
-                Text(meta, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(meta, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Visible)
             }
             if (game.outcome.isNotBlank()) {
                 val bg = when (game.outcome) { "W" -> MaterialTheme.colorScheme.primaryContainer; "L" -> MaterialTheme.colorScheme.errorContainer; else -> MaterialTheme.colorScheme.surfaceContainerHighest }
@@ -675,7 +690,7 @@ private fun UnifiedScheduleGameRow(
                 }
                 if (onAddToCalendar != null) {
                     val extra = extraStrings
-                    IconButton(onClick = onAddToCalendar) {
+                    FilledTonalIconButton(onClick = onAddToCalendar) {
                         Icon(Icons.Rounded.Event, contentDescription = extra.addToCalendarCd, tint = teamAccent, modifier = Modifier.size(20.dp))
                     }
                 }

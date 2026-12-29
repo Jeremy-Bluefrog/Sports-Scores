@@ -31,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -40,7 +41,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
 import coil.compose.AsyncImage
+import coil.request.CachePolicy
+import coil.request.ImageRequest
 import com.example.data.model.InjuryEntry
 import com.example.data.model.LeagueLeaderGroup
 import com.example.data.model.LineupPlayer
@@ -210,8 +214,8 @@ fun LeagueLeadersView(
                                                 text = entry.playerName,
                                                 style = MaterialTheme.typography.titleSmall,
                                                 fontWeight = FontWeight.Bold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Visible
                                             )
                                             val meta = listOf(entry.teamAbbr, entry.position)
                                                 .filter { it.isNotBlank() }
@@ -261,6 +265,7 @@ fun RankingsView(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val dedupedRankings = remember(rankings) { rankings.distinctBy { "${it.rank}_${it.teamId}" } }
     when {
         isLoading && rankings.isEmpty() -> {
             Box(
@@ -318,17 +323,17 @@ fun RankingsView(
                 ),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                itemsIndexed(rankings, key = { _, it -> "${it.rank}_${it.teamId}" }) { idx, entry ->
+                itemsIndexed(dedupedRankings, key = { _, it -> "${it.rank}_${it.teamId}" }, contentType = { _, _ -> "ranking_row" }) { idx, entry ->
                     val isFav = "${leagueId}_${entry.teamId}" in favoriteTeamKeys
                     val delta = if (entry.previousRank > 0) entry.previousRank - entry.rank else 0
                     Surface(
-                        shape = segmentedListItemShape(idx, rankings.size),
+                        shape = segmentedListItemShape(idx, dedupedRankings.size),
                         color = if (isFav) {
                             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
                         } else {
                             MaterialTheme.colorScheme.surfaceContainer
                         },
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth().animateItem(fadeInSpec = MaterialTheme.motionScheme.fastEffectsSpec(), fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec(), placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec())
                     ) {
                         Row(
                             modifier = Modifier
@@ -364,8 +369,15 @@ fun RankingsView(
                                 }
                             }
                             if (!entry.logoUrl.isNullOrBlank()) {
+                                val entryContext = LocalContext.current
+                                val entryRequest = remember(entry.logoUrl, entryContext) {
+                                    ImageRequest.Builder(entryContext)
+                                        .data(entry.logoUrl).size(96).crossfade(150)
+                                        .memoryCachePolicy(CachePolicy.ENABLED)
+                                        .diskCachePolicy(CachePolicy.ENABLED).build()
+                                }
                                 AsyncImage(
-                                    model = entry.logoUrl,
+                                    model = entryRequest,
                                     contentDescription = entry.teamName,
                                     contentScale = ContentScale.Fit,
                                     modifier = Modifier.size(32.dp)
@@ -387,8 +399,8 @@ fun RankingsView(
                                         text = entry.teamName,
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Visible,
                                         modifier = Modifier.weight(1f, fill = false)
                                     )
                                     if (isFav) {
@@ -493,16 +505,16 @@ fun TeamRosterAndInjuriesSection(
                                     text = if (inj.position.isNotBlank()) "${inj.playerName} · ${inj.position}" else inj.playerName,
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Visible
                                 )
                                 if (inj.detail.isNotBlank()) {
                                     Text(
                                         text = inj.detail,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Visible
                                     )
                                 }
                             }
@@ -568,8 +580,8 @@ fun TeamRosterAndInjuriesSection(
                                     text = p.playerName,
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Visible
                                 )
                                 if (p.position.isNotBlank()) {
                                     Text(

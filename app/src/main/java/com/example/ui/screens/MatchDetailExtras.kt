@@ -157,8 +157,8 @@ fun PredictorAndOddsCard(
                         },
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        maxLines = 2,
+                        overflow = TextOverflow.Visible
                     )
                 }
                 if (!predictor.providerName.isNullOrBlank()) {
@@ -171,8 +171,8 @@ fun PredictorAndOddsCard(
                             text = predictor.providerName,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            maxLines = 2,
+                            overflow = TextOverflow.Visible,
                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                         )
                     }
@@ -191,14 +191,14 @@ fun PredictorAndOddsCard(
                             style = ClockMonoStyle,
                             fontWeight = FontWeight.Bold,
                             color = awayColor,
-                            maxLines = 1
+                            maxLines = 2
                         )
                         Text(
                             text = extra.estWinProbLabel,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            maxLines = 2,
+                            overflow = TextOverflow.Visible,
                             modifier = Modifier.padding(horizontal = 4.dp)
                         )
                         Text(
@@ -206,7 +206,7 @@ fun PredictorAndOddsCard(
                             style = ClockMonoStyle,
                             fontWeight = FontWeight.Bold,
                             color = homeColor,
-                            maxLines = 1
+                            maxLines = 2
                         )
                     }
                     Row(
@@ -284,8 +284,8 @@ private fun OddsPill(
                 style = ClockMonoStyle,
                 color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                maxLines = 2,
+                overflow = TextOverflow.Visible
             )
         }
     }
@@ -336,8 +336,8 @@ fun LiveDriveTrackerCard(
                         text = String.format(locale, extra.driveTrackerFormat, drive.teamAbbr),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        maxLines = 2,
+                        overflow = TextOverflow.Visible
                     )
                 }
                 if (!drive.downDistanceText.isNullOrBlank()) {
@@ -396,8 +396,8 @@ fun LiveDriveTrackerCard(
                     text = drive.description,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    maxLines = 2,
+                    overflow = TextOverflow.Visible,
                     modifier = Modifier.weight(1f)
                 )
                 val summaryTag = listOfNotNull(
@@ -606,6 +606,7 @@ fun InteractiveWinProbCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun HeadToHeadCard(
     games: List<HeadToHeadGame>,
@@ -656,16 +657,16 @@ fun HeadToHeadCard(
                                 text = String.format(locale, extra.h2hTitleFormat, games.size),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                maxLines = 2,
+                                overflow = TextOverflow.Visible
                             )
                             if (!summaryText.isNullOrBlank()) {
                                 Text(
                                     text = summaryText,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Visible
                                 )
                             }
                         }
@@ -680,8 +681,8 @@ fun HeadToHeadCard(
 
             AnimatedVisibility(
                 visible = expanded,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
+                enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
+                exit = shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     games.forEachIndexed { idx, g ->
@@ -706,8 +707,8 @@ fun HeadToHeadCard(
                                     text = g.dateLabel,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Visible,
                                     modifier = Modifier.width(68.dp)
                                 )
                                 Text(
@@ -716,8 +717,8 @@ fun HeadToHeadCard(
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     textAlign = TextAlign.Center,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Visible,
                                     modifier = Modifier
                                         .weight(1f)
                                         .padding(horizontal = 6.dp)
@@ -732,7 +733,7 @@ fun HeadToHeadCard(
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = winColor,
-                                            maxLines = 1,
+                                            maxLines = 2,
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                         )
                                     }
@@ -830,16 +831,16 @@ fun InjuriesSectionCard(
                                         text = if (entry.position.isNotBlank()) "${entry.playerName} · ${entry.position}" else entry.playerName,
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Visible
                                     )
                                     if (entry.detail.isNotBlank()) {
                                         Text(
                                             text = entry.detail,
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Visible
                                         )
                                     }
                                 }
@@ -882,7 +883,7 @@ fun LineupsSectionCard(
     val activePlayers = if (selectedSide == 0) awayLineup else homeLineup
     val activeAccent = if (selectedSide == 0) awayColor else homeColor
     val starters = remember(activePlayers) { activePlayers.filter { it.isStarter } }
-    val bench = remember(activePlayers) { activePlayers.filter { !it.isStarter }.take(6) }
+    val bench = remember(activePlayers) { activePlayers.filter { !it.isStarter } }
     val sides = listOf(awayAbbr to awayColor, homeAbbr to homeColor)
     val interactions = remember { List(2) { MutableInteractionSource() } }
 
@@ -1026,8 +1027,8 @@ private fun LineupPlayerRow(
                     text = player.playerName,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = if (player.isStarter) FontWeight.Bold else FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    maxLines = 2,
+                    overflow = TextOverflow.Visible
                 )
                 if (player.position.isNotBlank()) {
                     Text(

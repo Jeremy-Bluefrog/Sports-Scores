@@ -77,10 +77,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
@@ -239,22 +236,6 @@ fun AlertsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
-                .drawBehind {
-                    drawRect(
-                        brush = Brush.radialGradient(
-                            colors = listOf(ambientPrimary.copy(alpha = 0.08f), Color.Transparent),
-                            center = Offset(size.width * 0.14f, 0f),
-                            radius = size.width * 0.8f
-                        )
-                    )
-                    drawRect(
-                        brush = Brush.radialGradient(
-                            colors = listOf(ambientTertiary.copy(alpha = 0.05f), Color.Transparent),
-                            center = Offset(size.width * 0.9f, size.height * 0.14f),
-                            radius = size.width * 0.68f
-                        )
-                    )
-                }
         ) {
             val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
@@ -446,7 +427,7 @@ fun AlertsScreen(
                     }
                     val interactions = remember { List(themeModes.size) { MutableInteractionSource() } }
                     Surface(
-                        shape = segmentedListItemShape(0, 5),
+                        shape = segmentedListItemShape(0, 7),
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -527,8 +508,8 @@ fun AlertsScreen(
                                                 Text(
                                                     text = modeLabel,
                                                     style = MaterialTheme.typography.labelLarge,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Visible
                                                 )
                                             }
                                         },
@@ -559,7 +540,7 @@ fun AlertsScreen(
                         title = extra.hideSpoilersTitle,
                         subtitle = extra.hideSpoilersSubtitle,
                         checked = settings.hideSpoilers,
-                        shape = segmentedListItemShape(1, 5),
+                        shape = segmentedListItemShape(1, 7),
                         onCheckedChange = { checked ->
                             onUpdateSettings { it.copy(hideSpoilers = checked) }
                         }
@@ -572,7 +553,7 @@ fun AlertsScreen(
                         title = extra.hideOddsTitle,
                         subtitle = extra.hideOddsSubtitle,
                         checked = settings.hideOdds,
-                        shape = segmentedListItemShape(2, 5),
+                        shape = segmentedListItemShape(2, 7),
                         onCheckedChange = { checked ->
                             onUpdateSettings { it.copy(hideOdds = checked) }
                         }
@@ -585,9 +566,35 @@ fun AlertsScreen(
                         title = extra.hapticsTitle,
                         subtitle = extra.hapticsSubtitle,
                         checked = settings.hapticsEnabled,
-                        shape = segmentedListItemShape(3, 5),
+                        shape = segmentedListItemShape(3, 7),
                         onCheckedChange = { checked ->
                             onUpdateSettings { it.copy(hapticsEnabled = checked) }
+                        }
+                    )
+                }
+
+                item(key = "pref_keep_screen_on") {
+                    SettingsSwitchCard(
+                        icon = Icons.Rounded.VisibilityOff,
+                        title = "看比賽時保持螢幕開啟",
+                        subtitle = "打開比賽頁面時不自動熄屏",
+                        checked = settings.keepScreenOnLive,
+                        shape = segmentedListItemShape(4, 7),
+                        onCheckedChange = { checked ->
+                            onUpdateSettings { it.copy(keepScreenOnLive = checked) }
+                        }
+                    )
+                }
+
+                item(key = "pref_hide_final") {
+                    SettingsSwitchCard(
+                        icon = Icons.Rounded.VisibilityOff,
+                        title = "隱藏已結束比賽",
+                        subtitle = "首頁不顯示終場比分",
+                        checked = settings.hideFinalScores,
+                        shape = segmentedListItemShape(5, 7),
+                        onCheckedChange = { checked ->
+                            onUpdateSettings { it.copy(hideFinalScores = checked) }
                         }
                     )
                 }
@@ -597,7 +604,7 @@ fun AlertsScreen(
                         icon = Icons.Rounded.Language,
                         title = strings.languageSectionTitle,
                         subtitle = currentLangLabel,
-                        shape = segmentedListItemShape(4, 5),
+                        shape = segmentedListItemShape(6, 7),
                         onClick = { showLanguageSheet = true }
                     )
                 }
@@ -700,8 +707,8 @@ fun AlertsScreen(
                                                 Text(
                                                     text = label,
                                                     style = MaterialTheme.typography.labelMedium,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Visible
                                                 )
                                             }
                                         },
@@ -851,7 +858,7 @@ fun AlertsScreen(
                                                 Text(
                                                     text = label,
                                                     style = MaterialTheme.typography.labelLarge,
-                                                    maxLines = 1
+                                                    maxLines = 2
                                                 )
                                             }
                                         },
@@ -977,7 +984,7 @@ fun AlertsScreen(
                                                             style = MaterialTheme.typography.labelLarge,
                                                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                                                             fontWeight = FontWeight.SemiBold,
-                                                            maxLines = 1
+                                                            maxLines = 2
                                                         )
                                                         Icon(
                                                             imageVector = Icons.Rounded.Close,
@@ -1040,8 +1047,8 @@ fun AlertsScreen(
                                                             style = MaterialTheme.typography.labelLarge,
                                                             color = MaterialTheme.colorScheme.onSurface,
                                                             fontWeight = FontWeight.SemiBold,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis
+                                                            maxLines = 2,
+                                                            overflow = TextOverflow.Visible
                                                         )
                                                     }
                                                     Box(
@@ -1081,7 +1088,7 @@ fun AlertsScreen(
                             onClick = { onOpenMatch(item.matchId) },
                             shape = segmentedListItemShape(idx + baseOffset, totalGroupCount),
                             color = MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth().animateItem(fadeInSpec = MaterialTheme.motionScheme.fastEffectsSpec(), fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec(), placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec())
                         ) {
                             Column(
                                 modifier = Modifier.padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 12.dp),
@@ -1107,8 +1114,8 @@ fun AlertsScreen(
                                             text = item.title,
                                             style = MaterialTheme.typography.titleSmall,
                                             color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Visible
                                         )
                                     }
                                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1118,7 +1125,7 @@ fun AlertsScreen(
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                                             modifier = Modifier.size(18.dp)
                                         )
-                                        IconButton(
+                                        FilledTonalIconButton(
                                             onClick = { onUnfollowMatch(item.matchId) },
                                             modifier = Modifier.testTag("unfollow_${item.matchId}")
                                         ) {
@@ -1134,39 +1141,10 @@ fun AlertsScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    val chipColors = FilterChipDefaults.filterChipColors(
-                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                        labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                    FilterChip(
-                                        selected = item.alertScoring,
-                                        onClick = {
-                                            onUpdateMatchAlert(item, !item.alertScoring, item.alertKickoff, item.alertFinal)
-                                        },
-                                        border = null,
-                                        colors = chipColors,
-                                        label = { Text(strings.alertScoring) }
-                                    )
-                                    FilterChip(
-                                        selected = item.alertKickoff,
-                                        onClick = {
-                                            onUpdateMatchAlert(item, item.alertScoring, !item.alertKickoff, item.alertFinal)
-                                        },
-                                        border = null,
-                                        colors = chipColors,
-                                        label = { Text(strings.alertKickoff) }
-                                    )
-                                    FilterChip(
-                                        selected = item.alertFinal,
-                                        onClick = {
-                                            onUpdateMatchAlert(item, item.alertScoring, item.alertKickoff, !item.alertFinal)
-                                        },
-                                        border = null,
-                                        colors = chipColors,
-                                        label = { Text(strings.alertFinal) }
-                                    )
+                                    val chipColors = ToggleButtonDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer, contentColor = MaterialTheme.colorScheme.onSurfaceVariant, checkedContainerColor = MaterialTheme.colorScheme.primaryContainer, checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer)
+                                    ToggleButton(checked = item.alertScoring, onCheckedChange = { onUpdateMatchAlert(item, !item.alertScoring, item.alertKickoff, item.alertFinal) }, colors = chipColors, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp), modifier = Modifier.height(36.dp)) { Text(strings.alertScoring, maxLines = 2) }
+                                    ToggleButton(checked = item.alertKickoff, onCheckedChange = { onUpdateMatchAlert(item, item.alertScoring, !item.alertKickoff, item.alertFinal) }, colors = chipColors, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp), modifier = Modifier.height(36.dp)) { Text(strings.alertKickoff, maxLines = 2) }
+                                    ToggleButton(checked = item.alertFinal, onCheckedChange = { onUpdateMatchAlert(item, item.alertScoring, item.alertKickoff, !item.alertFinal) }, colors = chipColors, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp), modifier = Modifier.height(36.dp)) { Text(strings.alertFinal, maxLines = 2) }
                                 }
                             }
                         }
@@ -1194,8 +1172,8 @@ fun AlertsScreen(
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onBackground,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                maxLines = 2,
+                                overflow = TextOverflow.Visible,
                                 modifier = Modifier.weight(1f, fill = false)
                             )
                             if (logs.isNotEmpty()) {
@@ -1215,8 +1193,8 @@ fun AlertsScreen(
                                             text = String.format(locale, strings.unreadFormat, unreadLogCount),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onErrorContainer,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Visible,
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                         )
                                     }
@@ -1231,13 +1209,13 @@ fun AlertsScreen(
                                 ) {
                                     Icon(Icons.Rounded.DoneAll, null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text(strings.markAllRead, maxLines = 1)
+                                    Text(strings.markAllRead, maxLines = 2)
                                 }
                                 TextButton(
                                     onClick = onClearLogs,
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                                 ) {
-                                    Text(strings.clear, color = MaterialTheme.colorScheme.error, maxLines = 1)
+                                    Text(strings.clear, color = MaterialTheme.colorScheme.error, maxLines = 2)
                                 }
                             }
                         }
@@ -1315,7 +1293,7 @@ fun AlertsScreen(
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .animateItem()
+                                .animateItem(fadeInSpec = MaterialTheme.motionScheme.fastEffectsSpec(), fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec(), placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec())
                         ) {
                             Row(
                                 modifier = Modifier.padding(14.dp),
@@ -1366,7 +1344,7 @@ fun AlertsScreen(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
+                                        overflow = TextOverflow.Visible
                                     )
                                 }
                             }
@@ -1430,8 +1408,8 @@ fun AlertsScreen(
                             style = MaterialTheme.typography.headlineLarge,
                             fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.onBackground,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            maxLines = 2,
+                            overflow = TextOverflow.Visible
                         )
                         Text(
                             text = String.format(
@@ -1442,8 +1420,8 @@ fun AlertsScreen(
                             ),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            maxLines = 2,
+                            overflow = TextOverflow.Visible
                         )
                     }
                     Surface(
@@ -1574,6 +1552,7 @@ fun AlertsScreen(
         AlertDialog(
             onDismissRequest = { showResetDialog = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = RoundedCornerShape(28.dp),
             icon = {
                 Icon(
                     imageVector = Icons.Rounded.RestartAlt,
@@ -1631,17 +1610,11 @@ private fun SettingsSectionHeader(
             .fillMaxWidth()
             .padding(start = 6.dp, end = 4.dp, bottom = 6.dp, top = 2.dp)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(18.dp)
-        )
         Text(
             text = title,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onBackground
+            color = MaterialTheme.colorScheme.primary
         )
         if (badgeCount != null && badgeCount > 0) {
             Surface(
@@ -1693,8 +1666,8 @@ private fun SettingsStatPill(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                maxLines = 2,
+                overflow = TextOverflow.Visible
             )
         }
     }

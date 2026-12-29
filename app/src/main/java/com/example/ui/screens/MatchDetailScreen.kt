@@ -74,7 +74,6 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilledTonalIconToggleButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -117,7 +116,6 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
-import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.model.GameLeader
 import com.example.data.model.HighlightVideo
@@ -136,6 +134,9 @@ import com.example.ui.components.PredictiveBackGestureController
 import com.example.ui.components.PulsingLivePill
 import com.example.ui.components.predictiveBackSurface
 import com.example.ui.components.RollingScoreText
+import com.example.ui.components.sharedMatchBounds
+import com.example.ui.components.sharedMatchContainer
+import com.example.ui.components.sharedMatchElement
 import com.example.ui.components.TeamLogoBadge
 import com.example.ui.components.contrastOnAccent
 import com.example.ui.components.leagueIcon
@@ -149,11 +150,11 @@ import com.example.ui.theme.ClockMonoStyle
 import com.example.ui.theme.ScoreDisplayLarge
 import com.example.ui.viewmodel.MatchDetailUiState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import com.example.util.CalendarIntentHelper
 import androidx.compose.material3.minimumInteractiveComponentSize
 import kotlinx.coroutines.CancellationException
@@ -181,9 +182,14 @@ fun MatchDetailScreen(
     modifier: Modifier = Modifier
 ) {
     val strings = appStrings
+    val haptics = LocalHapticFeedback.current
     val context = LocalContext.current
     val detail = state.detail
     val match = detail?.match
+    val detailVideos = remember(detail?.videos) { detail?.videos.orEmpty().distinctBy { it.id } }
+    val detailStats = remember(detail?.stats) { detail?.stats.orEmpty().distinctBy { it.label } }
+    val detailLeaders = remember(detail?.leaders) { detail?.leaders.orEmpty().distinctBy { "${it.teamAbbreviation}_${it.category}_${it.playerName}" } }
+    val detailPlays = remember(detail?.plays) { detail?.plays.orEmpty().distinctBy { it.id } }
     var selectedTab by remember(match?.id) { mutableIntStateOf(0) }
     var selectedBoxScoreTeamIdx by remember(match?.id) { mutableIntStateOf(0) }
     var showKeyPlaysOnly by remember(match?.id) { mutableStateOf(false) }
@@ -230,6 +236,7 @@ fun MatchDetailScreen(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
+            .sharedMatchContainer(match?.id ?: "none")
             .background(MaterialTheme.colorScheme.background)
     ) {
         if (match == null) {
@@ -301,7 +308,7 @@ fun MatchDetailScreen(
         val density = LocalDensity.current
         val statusBarTopDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val hasLinescores = match.awayTeam.linescores.isNotEmpty() && match.homeTeam.linescores.isNotEmpty()
-        val minExpandedContentDp = if (hasLinescores) 388.dp else 318.dp
+        val minExpandedContentDp = if (hasLinescores) 404.dp else 334.dp
         val maxHeroRatio = if (hasLinescores) 0.64f else 0.56f
         val expandedHeroHeightDp = maxOf(
             maxHeight * 0.46f,
@@ -310,6 +317,7 @@ fun MatchDetailScreen(
         val collapsedHeroHeightDp = statusBarTopDp + 136.dp
         val maxCollapsePx = with(density) { (expandedHeroHeightDp - collapsedHeroHeightDp).coerceAtLeast(1.dp).toPx() }
 
+        val collapseMotionScheme = MaterialTheme.motionScheme
         val collapseAnim = remember(match.id) { Animatable(0f) }
         var heroCollapsePx by remember(match.id) { mutableFloatStateOf(0f) }
         val collapseScope = rememberCoroutineScope()
@@ -363,10 +371,7 @@ fun MatchDetailScreen(
                             collapseAnim.snapTo(heroCollapsePx)
                             collapseAnim.animateTo(
                                 targetValue = targetPx,
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                    stiffness = Spring.StiffnessMediumLow
-                                )
+animationSpec = collapseMotionScheme.defaultSpatialSpec()
                             ) {
                                 heroCollapsePx = value
                             }
@@ -379,9 +384,9 @@ fun MatchDetailScreen(
 
         val detailTabs = listOf(
             strings.tabOverview,
-            if (detail.plays.isNotEmpty()) "${strings.tabPlays} ${detail.plays.size}" else strings.tabPlays,
-            if (detail.stats.isNotEmpty()) "${strings.tabStats} ${detail.stats.size}" else strings.tabStats,
-            if (detail.leaders.isNotEmpty()) "${strings.tabLeaders} ${detail.leaders.size}" else strings.tabLeaders
+            strings.tabPlays,
+            strings.tabStats,
+            strings.tabLeaders
         )
         val detailTabInteractions = remember { List(detailTabs.size) { MutableInteractionSource() } }
         val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -411,7 +416,7 @@ fun MatchDetailScreen(
                         buttonGroupContent = {
                             ToggleButton(
                                 checked = active,
-                                onCheckedChange = { if (it) selectedTab = idx },
+                                onCheckedChange = { if (it && selectedTab != idx) { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); selectedTab = idx } },
                                 shapes = when (idx) {
                                     0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
                                     detailTabs.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
@@ -426,6 +431,7 @@ fun MatchDetailScreen(
                                 interactionSource = detailTabInteractions[idx],
                                 modifier = Modifier
                                     .weight(1f)
+                                    .heightIn(min = 48.dp)
                                     .animateWidth(detailTabInteractions[idx])
                                     .testTag("detail_tab_$idx")
                             ) {
@@ -433,7 +439,7 @@ fun MatchDetailScreen(
                                     text = title,
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                    maxLines = 1
+                                    maxLines = 2
                                 )
                             }
                         },
@@ -481,7 +487,8 @@ fun MatchDetailScreen(
                     ) {
             when (activeTab) {
                 0 -> {
-                    if (activeVideo != null && !activeVideo!!.streamUrl.isNullOrBlank()) {
+                    val playingVideo = activeVideo?.takeIf { !it.streamUrl.isNullOrBlank() }
+                    if (playingVideo != null) {
                         item(key = "active_player") {
                             Box(
                                 modifier = Modifier
@@ -497,10 +504,59 @@ fun MatchDetailScreen(
                                     )
                             ) {
                                 LiveVideoPlayerCard(
-                                    streamUrl = activeVideo!!.streamUrl!!,
-                                    title = activeVideo!!.title,
+                                    streamUrl = playingVideo.streamUrl.orEmpty(),
+                                    title = playingVideo.title,
                                     onClose = { activeVideo = null }
                                 )
+                            }
+                        }
+                    }
+                    item(key = "quick_glance_card") {
+                        val topLeader = detail.leaders.firstOrNull()
+                        val glanceRows = buildList {
+                            if (match.broadcasts.isNotEmpty()) add(Triple(Icons.Rounded.LiveTv, strings.broadcastLabel, match.broadcasts.joinToString(" · ")))
+                            if (match.venue.isNotBlank()) add(Triple(Icons.Rounded.LocationOn, strings.venueLabel, match.venue))
+                            if (!match.seriesOrRound.isNullOrBlank()) add(Triple(Icons.Rounded.EmojiEvents, strings.seriesRoundLabel, match.seriesOrRound))
+                        }
+                        if (glanceRows.isNotEmpty() || topLeader != null) {
+                            Surface(
+                                shape = RoundedCornerShape(28.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.fillMaxWidth().padding(bottom = 9.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    glanceRows.forEach { (icon, label, value) ->
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(72.dp), maxLines = 2, overflow = TextOverflow.Visible)
+                                            Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f), maxLines = 3, overflow = TextOverflow.Visible)
+                                        }
+                                    }
+                                    if (topLeader != null) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).clickable { selectedTab = 3 }.padding(vertical = 2.dp)
+                                        ) {
+                                            PlayerAvatar(
+                                                playerName = topLeader.playerName,
+                                                headshotUrl = topLeader.headshotUrl,
+                                                headshotUrls = topLeader.headshotUrls,
+                                                teamColorHex = topLeader.teamColorHex,
+                                                jerseyNumber = topLeader.jerseyNumber,
+                                                size = 48.dp
+                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text("${topLeader.playerName} (${topLeader.teamAbbreviation})", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Visible)
+                                                Text(topLeader.category, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Visible)
+                                            }
+                                            Text(topLeader.displayValue, style = ClockMonoStyle, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, maxLines = 2)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -556,7 +612,7 @@ fun MatchDetailScreen(
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
+                                        overflow = TextOverflow.Visible
                                     )
                                 }
                             }
@@ -705,8 +761,8 @@ fun MatchDetailScreen(
                                                     style = MaterialTheme.typography.bodyMedium,
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = MaterialTheme.colorScheme.onSurface,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Visible
                                                 )
                                                 Text(
                                                     text = leader.category,
@@ -758,7 +814,7 @@ fun MatchDetailScreen(
                             )
                         }
                     }
-                    if (detail.videos.isNotEmpty()) {
+                    if (detailVideos.isNotEmpty()) {
                         item(key = "vid_header") {
                             Text(
                                 text = strings.highlightsTitle,
@@ -767,7 +823,7 @@ fun MatchDetailScreen(
                                 modifier = Modifier.padding(top = 6.dp, bottom = 5.dp, start = 4.dp)
                             )
                         }
-                        itemsIndexed(detail.videos, key = { _, v -> v.id }, contentType = { _, _ -> "video_row" }) { idx, vid ->
+                        itemsIndexed(detailVideos, key = { _, v -> v.id }, contentType = { _, _ -> "video_row" }) { idx, vid ->
                             Surface(
                                 onClick = {
                                     if (!vid.streamUrl.isNullOrBlank()) activeVideo = vid
@@ -775,9 +831,9 @@ fun MatchDetailScreen(
                                         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, vid.externalUrl.toUri())) }
                                     }
                                 },
-                                shape = segmentedListItemShape(idx, detail.videos.size),
+                                shape = segmentedListItemShape(idx, detailVideos.size),
                                 color = MaterialTheme.colorScheme.surfaceContainer,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier.fillMaxWidth().animateItem(fadeInSpec = MaterialTheme.motionScheme.fastEffectsSpec(), fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec(), placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec())
                             ) {
                                 Row(
                                     modifier = Modifier.padding(14.dp),
@@ -802,7 +858,7 @@ fun MatchDetailScreen(
                         item { EmptyTabHint(strings.noPlaysYet) }
                     } else {
                         val keyPlayCount = detail.plays.count { it.isScoringPlay }
-                        val filteredPlays = if (showKeyPlaysOnly) detail.plays.filter { it.isScoringPlay } else detail.plays
+                        val filteredPlays = if (showKeyPlaysOnly) detailPlays.filter { it.isScoringPlay } else detailPlays
                         item(key = "plays_filter_bar") {
                             val extra = extraStrings
                             val playsLocale = LocalLocale.current.platformLocale
@@ -831,7 +887,7 @@ fun MatchDetailScreen(
                                                 text = String.format(playsLocale, extra.playsAllFormat, detail.plays.size),
                                                 style = MaterialTheme.typography.labelLarge,
                                                 fontWeight = FontWeight.Bold,
-                                                maxLines = 1,
+                                                maxLines = 2,
                                                 color = if (!showKeyPlaysOnly) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
@@ -858,7 +914,7 @@ fun MatchDetailScreen(
                                                 text = String.format(playsLocale, extra.playsKeyFormat, keyPlayCount),
                                                 style = MaterialTheme.typography.labelLarge,
                                                 fontWeight = FontWeight.Bold,
-                                                maxLines = 1,
+                                                maxLines = 2,
                                                 color = if (showKeyPlaysOnly) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
@@ -870,7 +926,7 @@ fun MatchDetailScreen(
                             item { EmptyTabHint(extraStrings.noKeyPlaysYet) }
                         } else {
                             items(filteredPlays, key = { it.id }, contentType = { "play_row" }) { play ->
-                                PlayEventTimelineRow(play = play)
+                                PlayEventTimelineRow(play = play, modifier = Modifier.animateItem(fadeInSpec = MaterialTheme.motionScheme.fastEffectsSpec(), fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec(), placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec()))
                             }
                         }
                     }
@@ -895,13 +951,13 @@ fun MatchDetailScreen(
                                     Text(match.homeTeam.shortName, style = MaterialTheme.typography.titleSmall, color = homeColor, fontWeight = FontWeight.Bold)
                                 }
                             }
-                            itemsIndexed(detail.stats, key = { _, stat -> stat.label }, contentType = { _, _ -> "stat_row" }) { idx, stat ->
+                            itemsIndexed(detailStats, key = { _, stat -> stat.label }, contentType = { _, _ -> "stat_row" }) { idx, stat ->
                                 StatComparisonBar(
                                     stat = stat,
                                     awayColor = awayColor,
                                     homeColor = homeColor,
-                                    shape = segmentedListItemShape(idx, detail.stats.size),
-                                    modifier = Modifier.animateItem()
+                                    shape = segmentedListItemShape(idx, detailStats.size),
+                                    modifier = Modifier.animateItem(fadeInSpec = MaterialTheme.motionScheme.fastEffectsSpec(), fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec(), placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec())
                                 )
                             }
                         }
@@ -944,10 +1000,11 @@ fun MatchDetailScreen(
                     } else if (detail.leaders.isEmpty()) {
                         item { EmptyTabHint(strings.noLeadersYet) }
                     } else {
-                        itemsIndexed(detail.leaders, key = { _, it -> "${it.teamAbbreviation}_${it.category}_${it.playerName}" }, contentType = { _, _ -> "leader_row" }) { idx, leader ->
+                        itemsIndexed(detailLeaders, key = { _, it -> "${it.teamAbbreviation}_${it.category}_${it.playerName}" }, contentType = { _, _ -> "leader_row" }) { idx, leader ->
                             LeaderCard(
                                 leader = leader,
-                                shape = segmentedListItemShape(idx, detail.leaders.size)
+                                shape = segmentedListItemShape(idx, detailLeaders.size),
+                                modifier = Modifier.animateItem(fadeInSpec = MaterialTheme.motionScheme.fastEffectsSpec(), fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec(), placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec())
                             )
                         }
                     }
@@ -1028,7 +1085,7 @@ fun MatchDetailScreen(
                                     collapseAnim.snapTo(heroCollapsePx)
                                     collapseAnim.animateTo(
                                         targetValue = 0f,
-                                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                                        animationSpec = motionScheme.defaultSpatialSpec()
                                     ) {
                                         heroCollapsePx = value
                                     }
@@ -1090,8 +1147,8 @@ fun MatchDetailScreen(
                                         text = match.league.localizedShortName(strings.language),
                                         style = MaterialTheme.typography.labelLarge,
                                         color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Visible
                                     )
                                 }
                             }
@@ -1190,8 +1247,8 @@ fun MatchDetailScreen(
                                 text = match.seriesOrRound,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                maxLines = 2,
+                                overflow = TextOverflow.Visible
                             )
                         }
                     }
@@ -1206,6 +1263,8 @@ fun MatchDetailScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         DetailTeamScoreColumn(
+                            matchId = match.id,
+                            side = "away",
                             team = match.awayTeam,
                             accent = awayColor,
                             isLeading = awayLeads,
@@ -1257,14 +1316,16 @@ fun MatchDetailScreen(
                                     } else {
                                         MaterialTheme.colorScheme.onSurfaceVariant
                                     },
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Visible,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                 )
                             }
                         }
 
                         DetailTeamScoreColumn(
+                            matchId = match.id,
+                            side = "home",
                             team = match.homeTeam,
                             accent = homeColor,
                             isLeading = homeLeads,
@@ -1367,8 +1428,8 @@ private fun LinescoreStrip(away: TeamInfo, home: TeamInfo) {
                 text = away.abbreviation,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                maxLines = 2,
+                overflow = TextOverflow.Visible,
                 modifier = Modifier.width(42.dp)
             )
             away.linescores.take(count).forEach {
@@ -1398,8 +1459,8 @@ private fun LinescoreStrip(away: TeamInfo, home: TeamInfo) {
                 text = home.abbreviation,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                maxLines = 2,
+                overflow = TextOverflow.Visible,
                 modifier = Modifier.width(42.dp)
             )
             home.linescores.take(count).forEach {
@@ -1461,6 +1522,8 @@ private fun Modifier.gpuScaledBox(scaleProvider: () -> Float): Modifier = this.l
 
 @Composable
 private fun DetailTeamScoreColumn(
+    matchId: String = "",
+    side: String = "",
     team: TeamInfo,
     accent: Color,
     isLeading: Boolean,
@@ -1485,12 +1548,13 @@ private fun DetailTeamScoreColumn(
             color = accent.copy(alpha = 0.22f),
             modifier = Modifier
                 .gpuScaledBox { lerp(1f, 0.42f, collapseFractionProvider().coerceIn(0f, 1f)) }
-                .size(58.dp)
+                .size(66.dp)
+                .sharedMatchElement(matchId, "logo-$side")
         ) {
             Box(contentAlignment = Alignment.Center) {
                 TeamLogoBadge(
                     team = team,
-                    size = if (isPortrait) 54.dp else 48.dp
+                    size = if (isPortrait) 62.dp else 56.dp
                 )
             }
         }
@@ -1502,10 +1566,11 @@ private fun DetailTeamScoreColumn(
                 fontWeight = FontWeight.Bold
             ),
             color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            maxLines = 2,
+            overflow = TextOverflow.Visible,
             textAlign = TextAlign.Center,
             modifier = Modifier.gpuScaledBox { lerp(1f, 0.78f, collapseFractionProvider().coerceIn(0f, 1f)) }
+                .sharedMatchBounds(matchId, "name-$side")
         )
         Column(
             modifier = Modifier.collapseHeightFraction(
@@ -1521,8 +1586,8 @@ private fun DetailTeamScoreColumn(
                     text = metaText,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    maxLines = 2,
+                    overflow = TextOverflow.Visible
                 )
             }
             val favOnColor = contrastOnAccent(accent)
@@ -1557,7 +1622,7 @@ private fun DetailTeamScoreColumn(
                             style = MaterialTheme.typography.labelSmall,
                             color = if (isFavorite) favOnColor else accent,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1
+                            maxLines = 2
                         )
                     }
                 }
@@ -1573,14 +1638,15 @@ private fun DetailTeamScoreColumn(
                 lineHeight = 42.sp
             ),
             modifier = Modifier.gpuScaledBox { lerp(1f, 0.54f, collapseFractionProvider().coerceIn(0f, 1f)) }
+                .sharedMatchBounds(matchId, "score-$side")
         )
     }
 }
 
 @Composable
-private fun PlayEventTimelineRow(play: PlayEvent) {
+private fun PlayEventTimelineRow(play: PlayEvent, modifier: Modifier = Modifier) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .height(IntrinsicSize.Min),
         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1803,11 +1869,13 @@ private fun StatComparisonBar(
 @Composable
 private fun LeaderCard(
     leader: GameLeader,
-    shape: RoundedCornerShape = RoundedCornerShape(24.dp)
+    shape: RoundedCornerShape = RoundedCornerShape(24.dp),
+    modifier: Modifier = Modifier
 ) {
     Surface(
         shape = shape,
-        color = MaterialTheme.colorScheme.surfaceContainer
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = modifier
     ) {
         Row(
             modifier = Modifier
@@ -1857,8 +1925,8 @@ private fun LeaderCard(
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    maxLines = 2,
+                    overflow = TextOverflow.Visible
                 )
             }
             Surface(
@@ -2066,8 +2134,8 @@ private fun BoxScoreTableCard(
                     text = extra.playerBoxScoreTitle,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    maxLines = 2,
+                    overflow = TextOverflow.Visible,
                     modifier = Modifier.weight(1f)
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -2095,7 +2163,7 @@ private fun BoxScoreTableCard(
                                         style = MaterialTheme.typography.labelLarge,
                                         color = if (activeChip) contrastOnAccent(chipColor) else chipColor,
                                         fontWeight = FontWeight.Bold,
-                                        maxLines = 1
+                                        maxLines = 2
                                     )
                                 }
                             }
@@ -2116,7 +2184,7 @@ private fun BoxScoreTableCard(
                     style = MaterialTheme.typography.labelSmall,
                     color = accentColor,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.width(126.dp)
+                    modifier = Modifier.width(158.dp)
                 )
                 Row(modifier = Modifier.horizontalScroll(hScroll)) {
                     active.labels.forEach { label ->
@@ -2126,7 +2194,7 @@ private fun BoxScoreTableCard(
                             color = accentColor,
                             fontWeight = FontWeight.Bold,
                             textAlign = TextAlign.Center,
-                            maxLines = 1,
+                            maxLines = 2,
                             softWrap = false,
                             modifier = Modifier.width(54.dp)
                         )
@@ -2145,21 +2213,34 @@ private fun BoxScoreTableCard(
                             .padding(horizontal = 16.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.width(126.dp).padding(end = 8.dp)) {
-                            Text(
-                                text = player.shortName,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (player.isStarter) FontWeight.Bold else FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.width(158.dp).padding(end = 8.dp)
+                        ) {
+                            PlayerAvatar(
+                                playerName = player.playerName,
+                                headshotUrl = player.headshotUrl,
+                                headshotUrls = player.headshotUrls,
+                                jerseyNumber = player.jerseyNumber,
+                                size = 36.dp
                             )
-                            if (player.position.isNotBlank()) {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = player.position,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                                    text = player.shortName,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (player.isStarter) FontWeight.Bold else FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2
                                 )
+                                if (player.position.isNotBlank()) {
+                                    Text(
+                                        text = player.position,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2
+                                    )
+                                }
                             }
                         }
                         Row(modifier = Modifier.horizontalScroll(hScroll)) {
@@ -2169,7 +2250,7 @@ private fun BoxScoreTableCard(
                                     style = ClockMonoStyle,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     textAlign = TextAlign.Center,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     softWrap = false,
                                     modifier = Modifier.width(54.dp)
                                 )
