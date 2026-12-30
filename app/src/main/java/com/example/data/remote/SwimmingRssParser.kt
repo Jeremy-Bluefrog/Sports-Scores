@@ -111,7 +111,8 @@ object SwimmingRssParser {
                                     articleUrl = cleanLink,
                                     videoUrl = null,
                                     publishedDisplay = formatRelativePubDate(pubDateBuf.toString().trim()),
-                                    isVideo = false
+                                    isVideo = false,
+                                    publishedMillis = parsePubDateMillis(pubDateBuf.toString().trim())
                                 )
                             )
                         }
@@ -130,6 +131,16 @@ object SwimmingRssParser {
 
     private fun decodeHtml(raw: String): String =
         Html.fromHtml(raw, Html.FROM_HTML_MODE_COMPACT).toString()
+
+    private fun parsePubDateMillis(raw: String): Long {
+        if (raw.isBlank()) return 0L
+        val formatters = rfc822Formatters.get() ?: return 0L
+        for (sdf in formatters) {
+            val millis = try { sdf.parse(raw)?.time } catch (_: Exception) { null }
+            if (millis != null && millis > 0L) return millis
+        }
+        return 0L
+    }
 
     private fun formatRelativePubDate(raw: String): String {
         if (raw.isBlank()) return "近期"

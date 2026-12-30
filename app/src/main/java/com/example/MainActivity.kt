@@ -5,7 +5,6 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import android.util.Log
 import android.view.WindowManager
-import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.setContent
@@ -17,15 +16,9 @@ import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.SeekableTransitionState
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.rememberTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -56,7 +49,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.SportsScore
@@ -88,7 +80,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -96,7 +87,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.MatchStatus
@@ -107,6 +97,9 @@ import com.example.ui.components.LocalSharedTransitionScope
 import com.example.ui.components.PredictiveBackDecelerateEasing
 import com.example.ui.components.PredictiveBackGestureController
 import com.example.ui.components.predictiveBackSurface
+import com.example.ui.components.rememberAnimationsEnabled
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.AppStrings
 import com.example.ui.i18n.LocalAppStrings
@@ -185,13 +178,13 @@ class MainActivity : ComponentActivity() {
                     .crossfade(150)
                     .memoryCache {
                         MemoryCache.Builder(this)
-                            .maxSizePercent(0.12)
+                            .maxSizePercent(0.20)
                             .build()
                     }
                     .diskCache {
                         DiskCache.Builder()
                             .directory(cacheDir.resolve("image_cache"))
-                            .maxSizeBytes(24L * 1024 * 1024)
+                            .maxSizeBytes(64L * 1024 * 1024)
                             .build()
                     }
                     .respectCacheHeaders(false)
@@ -311,6 +304,13 @@ private fun PulseSportAppRoot(
         }
     }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    // Process death restores openMatchId but not the ViewModel detail state.
+    LaunchedEffect(openMatchId) {
+        val id = openMatchId ?: return@LaunchedEffect
+        if (detailState.detail?.match?.id != id && !detailState.isLoading) {
+            viewModel.openMatchDetail(id)
+        }
+    }
 
     val scoresHazeState = rememberHazeState()
     val newsHazeState = rememberHazeState()
@@ -491,6 +491,7 @@ private fun PulseSportAppRoot(
                 isRootGestureInProgress = false
                 if (openMatchId != null) {
                     openMatchId = null
+                    viewModel.closeMatchDetail()
                 } else if (showSettings) {
                     showSettings = false
                 }
@@ -521,7 +522,7 @@ private fun PulseSportAppRoot(
                 ) { data ->
                     Snackbar(
                         snackbarData = data,
-                        shape = RoundedCornerShape(20.dp),
+                        shape = MaterialTheme.shapes.large,
                         containerColor = MaterialTheme.colorScheme.inverseSurface,
                         contentColor = MaterialTheme.colorScheme.inverseOnSurface,
                         modifier = Modifier.padding(horizontal = 16.dp)
@@ -635,7 +636,7 @@ private fun PulseSportAppRoot(
                                     state = detailState,
                                     routeMatchId = matchId,
                                     isFollowed = isFollowed,
-                                    onBack = { openMatchId = null },
+                                    onBack = { openMatchId = null; viewModel.closeMatchDetail() },
                                     onToggleFollow = viewModel::toggleFollowMatch,
                                     favoriteTeamKeys = favTeamKeys,
                                     onToggleFavoriteTeam = viewModel::toggleFavoriteTeam,
@@ -649,6 +650,7 @@ private fun PulseSportAppRoot(
                                         )
                                     },
                                     enableInternalPredictiveBack = false,
+                                    onRetryDetail = viewModel::retryMatchDetail,
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .predictiveBackSurface(
@@ -682,6 +684,7 @@ private fun PulseSportAppRoot(
                                     onRemoveFavoriteTeam = viewModel::removeFavoriteTeam,
                                     onResetSettings = viewModel::resetSettings,
                                     onOpenFavoriteTeam = viewModel::openFavoriteTeamSchedule,
+                                    onClearMemoryCaches = viewModel::clearMemoryCaches,
                                     enableInternalPredictiveBack = false,
                                     modifier = Modifier
                                         .fillMaxSize()
@@ -787,7 +790,7 @@ private fun PulseSportAppRoot(
                                             modifier = Modifier
                                                 .align(Alignment.BottomCenter)
                                                 .navigationBarsPadding()
-                                                .padding(horizontal = 16.dp, vertical = 10.dp)
+                                                .padding(horizontal = 16.dp, vertical = 8.dp)
                                         )
                                     }
                                 }
@@ -841,7 +844,7 @@ private fun ExpressiveFloatingNavBar(
         modifier = modifier.widthIn(max = 312.dp),
         shape = CircleShape,
         color = navSurfaceColor.copy(alpha = 0.94f),
-        tonalElevation = 3.dp,
+        tonalElevation = 2.dp,
         shadowElevation = 0.dp
     ) {
         BoxWithConstraints(
@@ -899,6 +902,7 @@ private fun ExpressiveFloatingNavBar(
                                 interactionSource = interactionSource,
                                 indication = ripple(bounded = true, color = primaryColor)
                             )
+                            .semantics { if (tab == MainTab.SCORES && liveMatchesCount > 0) stateDescription = "LIVE $liveMatchesCount" }
                             .testTag("nav_tab_${tab.route}"),
                         contentAlignment = Alignment.Center
                     ) {
@@ -926,9 +930,9 @@ private fun ExpressiveFloatingNavBar(
                                 text = tabLabel,
                                 style = MaterialTheme.typography.labelLarge,
                                 color = contentTint,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                maxLines = 2,
+                                overflow = TextOverflow.Visible
                             )
                         }
                     }
@@ -957,10 +961,10 @@ private fun TabIconWithBadge(
         Box(contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = tab.icon,
-                contentDescription = label,
+                contentDescription = null,
                 tint = tint,
                 modifier = Modifier
-                    .size(23.dp)
+                    .size(24.dp)
                     .graphicsLayer {
                         val s = iconScale.value
                         scaleX = s
@@ -968,20 +972,20 @@ private fun TabIconWithBadge(
                     }
             )
             val liveColor = MaterialTheme.colorScheme.error
-            val pulse = rememberInfiniteTransition(label = "nav_live_pulse")
-            val haloProgress = pulse.animateFloat(
-                initialValue = 0f,
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
-                    repeatMode = RepeatMode.Restart
-                ),
-                label = "nav_live_halo"
-            )
+            val haloMotion = MaterialTheme.motionScheme
+            val haloProgress = remember { androidx.compose.animation.core.Animatable(0f) }
+            val animationsEnabled = rememberAnimationsEnabled()
+            LaunchedEffect(animationsEnabled) {
+                if (!animationsEnabled) return@LaunchedEffect
+                while (true) {
+                    haloProgress.snapTo(0f)
+                    haloProgress.animateTo(1f, haloMotion.slowEffectsSpec())
+                }
+            }
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .offset(x = 4.dp, y = (-3).dp)
+                    .offset(x = 4.dp, y = (-2).dp)
                     .size(10.dp)
                     .drawBehind {
                         val p = haloProgress.value
@@ -993,7 +997,7 @@ private fun TabIconWithBadge(
                     }
                     .clip(CircleShape)
                     .background(dotRingColor)
-                    .padding(1.5.dp)
+                    .padding(2.dp)
                     .clip(CircleShape)
                     .background(liveColor)
             )
@@ -1001,10 +1005,10 @@ private fun TabIconWithBadge(
     } else {
         Icon(
             imageVector = tab.icon,
-            contentDescription = label,
+            contentDescription = null,
             tint = tint,
             modifier = Modifier
-                .size(23.dp)
+                .size(24.dp)
                 .graphicsLayer {
                     val s = iconScale.value
                     scaleX = s

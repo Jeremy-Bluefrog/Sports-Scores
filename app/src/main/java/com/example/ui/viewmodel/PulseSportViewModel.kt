@@ -36,7 +36,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,6 +55,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -115,7 +118,7 @@ data class TeamPickerUiState(
 class PulseSportViewModel(application: Application) : AndroidViewModel(application) {
 
     private val db = PulseSportDatabase.getInstance(application)
-    private val api = EspnApiService.create()
+    private val api = EspnApiService.create(application.cacheDir.resolve("http_cache"))
     private val repository = SportsRepository(api, db)
 
     private val _scoreboardState = MutableStateFlow(ScoreboardUiState())
@@ -184,10 +187,14 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
     private var teamPickerLoadJob: Job? = null
     private var teamSearchJob: Job? = null
     private var rankingsLoadJob: Job? = null
+    private var leadersRequestedLeague: SportLeague? = null
+    private var rankingsRequestedLeague: SportLeague? = null
 
     private var pollingJob: Job? = null
     private var scoreRefreshJob: Job? = null
+    private val settingsMutex = Mutex()
     private var detailLoadJob: Job? = null
+    private var detailRetryJob: Job? = null
     private var teamScheduleJob: Job? = null
     private var lastOpenedTeamSchedule: TeamScheduleInfo? = null
     private var standingsLoadJob: Job? = null
@@ -207,14 +214,13 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
     init {
         // Hydrate immediately from Room cache so UI renders instantaneously
         viewModelScope.launch {
-            repository.cachedMatchesFlow.collect { cached ->
-                if (cached.isNotEmpty() && _scoreboardState.value.selectedDateOffset == 0) {
-                    _scoreboardState.update { state ->
-                        if (state.matches.isEmpty()) {
-                            state.copy(matches = cached, isInitialLoading = false)
-                        } else {
-                            state
-                        }
+            val cached = withTimeoutOrNull(3_000L) { repository.cachedMatchesFlow.first { it.isNotEmpty() } } ?: emptyList()
+            if (_scoreboardState.value.selectedDateOffset == 0) {
+                _scoreboardState.update { state ->
+                    if (state.matches.isEmpty()) {
+                        state.copy(matches = cached, isInitialLoading = false)
+                    } else {
+                        state
                     }
                 }
             }
@@ -284,7 +290,9 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
         _scoreboardState.update {
             it.copy(
                 selectedDateOffset = offset,
-                matches = cachedForDate ?: it.matches,
+                // No cache for this date: clear instead of showing the previous
+                // date's matches under the new date heading.
+                matches = cachedForDate ?: emptyList(),
                 isInitialLoading = cachedForDate == null
             )
         }
@@ -331,8 +339,12 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
                         }
                     }
                     // Settle any pending user match picks when games reach FINAL
-                    viewModelScope.launch {
-                        repository.settleUserPicks(matches)
+                    if (userPicks.value.any { it.result == "PENDING" } &&
+                        matches.any { it.status == MatchStatus.FINAL }
+                    ) {
+                        viewModelScope.launch {
+                            repository.settleUserPicks(matches)
+                        }
                     }
                     // Refresh Home Screen Widget snapshot & pinned live scoreboard notifications for today
                     if (requestedOffset == 0) {
@@ -497,8 +509,14 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
             // LIVE detail keeps itself fresh instead of freezing at open time.
             while (isActive) {
                 val current = _detailState.value.detail?.match ?: break
-                if (current.status != MatchStatus.LIVE) break
+                val startsSoon = current.status == MatchStatus.UPCOMING &&
+                    current.startTimeMillis > 0L &&
+                    current.startTimeMillis <= System.currentTimeMillis() + 15 * 60_000L
+                if (current.status != MatchStatus.LIVE && !startsSoon) break
                 delay(30_000L)
+                // Don't burn network/battery while backgrounded; the loop
+                // stays alive so it resumes on return to foreground.
+                if (!isForeground) continue
                 repository.fetchMatchDetail(current).onSuccess { fresh ->
                     // Only apply if the user is still viewing this match.
                     if (_detailState.value.detail?.match?.id == fresh.match.id) {
@@ -506,6 +524,36 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
                     }
                 }
             }
+        }
+    }
+
+    /** Re-fetch the open match detail after a load failure, keeping the score hero. */
+    fun closeMatchDetail() {
+        detailLoadJob?.cancel()
+        detailLoadJob = null
+        detailRetryJob?.cancel()
+        detailRetryJob = null
+    }
+
+    fun retryMatchDetail() {
+        val current = _detailState.value.detail?.match ?: return
+        _detailState.value = _detailState.value.copy(isLoading = true, errorMessage = null)
+        detailRetryJob?.cancel()
+        detailRetryJob = viewModelScope.launch {
+            repository.fetchMatchDetail(current, forceRefresh = true)
+                .onSuccess { detail ->
+                    if (_detailState.value.detail?.match?.id == detail.match.id) {
+                        _detailState.value = MatchDetailUiState(isLoading = false, detail = detail)
+                    }
+                }
+                .onFailure {
+                    if (_detailState.value.detail?.match?.id == current.id) {
+                        _detailState.value = _detailState.value.copy(
+                            isLoading = false,
+                            errorMessage = "暫無法載入詳細戰報，仍可查看即時比分"
+                        )
+                    }
+                }
         }
     }
 
@@ -541,6 +589,9 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
         _standingsNewsState.update {
             it.copy(
                 selectedStandingsLeague = effective,
+                // Switching leagues: drop the old league's table so it never
+                // sits under the new league label while loading / on failure.
+                standings = if (it.selectedStandingsLeague == effective) it.standings else emptyList(),
                 isLoadingStandings = true,
                 errorMessage = null
             )
@@ -567,6 +618,10 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
         _standingsNewsState.update {
             it.copy(
                 selectedNewsLeague = league,
+                // Switching leagues: clear old articles/videos instead of
+                // presenting them as the new league's feed.
+                news = if (it.selectedNewsLeague == league) it.news else emptyList(),
+                videos = if (it.selectedNewsLeague == league) it.videos else emptyList(),
                 isLoadingNews = true
             )
         }
@@ -586,6 +641,7 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
                 .onFailure {
                     if (_standingsNewsState.value.selectedNewsLeague != league) return@onFailure
                     _standingsNewsState.update { it.copy(isLoadingNews = false) }
+                    _snackbarMessage.tryEmit("無法載入新聞，請檢查網路後重試")
                 }
         }
     }
@@ -599,6 +655,7 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
         if (_newsTranslations.value.containsKey(key) || key in _translatingArticleIds.value) return
         viewModelScope.launch {
             _translatingArticleIds.update { it + key }
+            try {
             repository.translateArticleViaGoogle(article, targetLangCode)
                 .onSuccess { translation ->
                     _newsTranslations.update { it + (key to translation) }
@@ -608,7 +665,9 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
                         _snackbarMessage.tryEmit(onErrorMessage)
                     }
                 }
-            _translatingArticleIds.update { it - key }
+            } finally {
+                _translatingArticleIds.update { it - key }
+            }
         }
     }
 
@@ -620,8 +679,9 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
         if (articles.isEmpty() || _isTranslatingFeed.value) return
         viewModelScope.launch {
             _isTranslatingFeed.value = true
-            val gate = Semaphore(4)
             var anyFailed = false
+            try {
+            val gate = Semaphore(4)
             val targets = articles.take(15)
             targets.map { article ->
                 async {
@@ -629,6 +689,7 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
                     if (_newsTranslations.value.containsKey(key)) return@async
                     gate.withPermit {
                         _translatingArticleIds.update { it + key }
+                        try {
                         repository.translateArticleViaGoogle(article, targetLangCode)
                             .onSuccess { translation ->
                                 _newsTranslations.update { it + (key to translation) }
@@ -636,11 +697,15 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
                             .onFailure {
                                 anyFailed = true
                             }
-                        _translatingArticleIds.update { it - key }
+                        } finally {
+                            _translatingArticleIds.update { it - key }
+                        }
                     }
                 }
             }.awaitAll()
-            _isTranslatingFeed.value = false
+            } finally {
+                _isTranslatingFeed.value = false
+            }
             if (anyFailed && _newsTranslations.value.keys.none { it.endsWith(":$targetLangCode") } && !onErrorMessage.isNullOrBlank()) {
                 _snackbarMessage.tryEmit(onErrorMessage)
             }
@@ -916,13 +981,16 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
     fun loadLeagueLeaders(league: SportLeague, forceRefresh: Boolean = false) {
         leadersLoadJob?.cancel()
         val target = if (league == SportLeague.ALL) SportLeague.NBA else league
+        leadersRequestedLeague = target
         _standingsNewsState.update { it.copy(isLoadingLeaders = true) }
         leadersLoadJob = viewModelScope.launch {
             repository.fetchLeagueLeaders(target, forceRefresh)
                 .onSuccess { list ->
+                    if (leadersRequestedLeague != target) return@onSuccess
                     _standingsNewsState.update { it.copy(leaders = list, isLoadingLeaders = false) }
                 }
                 .onFailure {
+                    if (leadersRequestedLeague != target) return@onFailure
                     _standingsNewsState.update { it.copy(leaders = emptyList(), isLoadingLeaders = false) }
                 }
         }
@@ -930,13 +998,16 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
 
     fun loadLeagueRankings(league: SportLeague, forceRefresh: Boolean = false) {
         rankingsLoadJob?.cancel()
+        rankingsRequestedLeague = league
         _standingsNewsState.update { it.copy(isLoadingRankings = true) }
         rankingsLoadJob = viewModelScope.launch {
             repository.fetchLeagueRankings(league, forceRefresh)
                 .onSuccess { list ->
+                    if (rankingsRequestedLeague != league) return@onSuccess
                     _standingsNewsState.update { it.copy(rankings = list, isLoadingRankings = false) }
                 }
                 .onFailure {
+                    if (rankingsRequestedLeague != league) return@onFailure
                     _standingsNewsState.update { it.copy(rankings = emptyList(), isLoadingRankings = false) }
                 }
         }
@@ -1048,7 +1119,10 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
 
     fun updateSettings(transform: (AlertSettings) -> AlertSettings) {
         viewModelScope.launch {
-            val prev = settings.value
+            settingsMutex.withLock {
+            // Read the persisted value, not the possibly-stale UI snapshot,
+            // so rapid toggles cannot overwrite each other (lost update).
+            val prev = repository.settingsFlow.first()
             val next = transform(prev)
             repository.updateSettings(next)
             if (prev.hideSpoilers != next.hideSpoilers) {
@@ -1062,6 +1136,7 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
                         updatedLabel = _scoreboardState.value.lastUpdatedLabel.removePrefix("更新於 ")
                     )
                 }
+            }
             }
         }
     }
@@ -1084,6 +1159,8 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
             repository.markAllNotificationsRead()
         }
     }
+
+    fun clearMemoryCaches() = repository.clearMemoryCaches()
 
     fun clearNotifications() {
         viewModelScope.launch {

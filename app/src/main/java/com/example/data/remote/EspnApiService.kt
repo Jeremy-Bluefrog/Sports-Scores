@@ -4,9 +4,11 @@ import okhttp3.OkHttpClient
 import okhttp3.ResponseBody
 import retrofit2.Retrofit
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.Path
 import retrofit2.http.Query
 import retrofit2.http.Url
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 interface EspnApiService {
@@ -16,27 +18,31 @@ interface EspnApiService {
         @Path("sport") sport: String,
         @Path("league") league: String,
         @Query("dates") dates: String? = null,
-        @Query("limit") limit: Int? = null
+        @Query("limit") limit: Int? = null,
+        @Header("Cache-Control") cacheControl: String? = null
     ): ResponseBody
 
     @GET("apis/site/v2/sports/{sport}/{league}/summary")
     suspend fun getMatchSummary(
         @Path("sport") sport: String,
         @Path("league") league: String,
-        @Query("event") eventId: String
+        @Query("event") eventId: String,
+        @Header("Cache-Control") cacheControl: String? = null
     ): ResponseBody
 
     @GET("apis/v2/sports/{sport}/{league}/standings")
     suspend fun getStandings(
         @Path("sport") sport: String,
-        @Path("league") league: String
+        @Path("league") league: String,
+        @Header("Cache-Control") cacheControl: String? = null
     ): ResponseBody
 
     @GET("apis/site/v2/sports/{sport}/{league}/news")
     suspend fun getNews(
         @Path("sport") sport: String,
         @Path("league") league: String,
-        @Query("limit") limit: Int = 18
+        @Query("limit") limit: Int = 18,
+        @Header("Cache-Control") cacheControl: String? = null
     ): ResponseBody
 
     @GET("apis/site/v2/sports/{sport}/{league}/teams")
@@ -86,13 +92,22 @@ interface EspnApiService {
     companion object {
         private const val BASE_URL = "https://site.api.espn.com/"
 
-        fun create(): EspnApiService {
+        fun create(cacheDir: File? = null): EspnApiService {
             val dispatcher = okhttp3.Dispatcher().apply {
-                maxRequests = 16
-                maxRequestsPerHost = 6
+                maxRequests = 24
+                maxRequestsPerHost = 12
             }
             val connectionPool = okhttp3.ConnectionPool(8, 5, TimeUnit.MINUTES)
             val client = OkHttpClient.Builder()
+                .apply {
+                    // Respect server cache headers: repeat standings/news/
+                    // roster loads can be served from disk, while live
+                    // scoreboard responses stay as fresh as ESPN allows.
+                    if (cacheDir != null) {
+                        cache(okhttp3.Cache(cacheDir, 16L * 1024 * 1024))
+                    }
+                }
+                .callTimeout(25, TimeUnit.SECONDS)
                 .dispatcher(dispatcher)
                 .connectionPool(connectionPool)
                 .retryOnConnectionFailure(true)

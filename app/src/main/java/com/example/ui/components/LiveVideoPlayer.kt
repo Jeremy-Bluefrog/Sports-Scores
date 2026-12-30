@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -25,6 +26,8 @@ import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -63,8 +66,9 @@ fun LiveVideoPlayerCard(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var isBuffering by remember { mutableStateOf(true) }
-    var hasError by remember { mutableStateOf(false) }
+    // Keyed by URL: a previous video's error/buffering must not leak into the next.
+    var isBuffering by remember(streamUrl) { mutableStateOf(true) }
+    var hasError by remember(streamUrl) { mutableStateOf(false) }
 
     val exoPlayer = remember(streamUrl) {
         ExoPlayer.Builder(context).build().apply {
@@ -95,11 +99,32 @@ fun LiveVideoPlayerCard(
         }
     }
 
+    // Pause when the app leaves the foreground (background/lock screen) and
+    // resume only if it was playing before.
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, exoPlayer) {
+        var wasPlaying = false
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> {
+                    wasPlaying = exoPlayer.isPlaying
+                    exoPlayer.pause()
+                }
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> {
+                    if (wasPlaying) exoPlayer.play()
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
             .aspectRatio(16f / 9f)
-            .clip(RoundedCornerShape(26.dp))
+            .clip(RoundedCornerShape(28.dp))
             .background(Color.Black)
     ) {
         if (!hasError) {
@@ -138,7 +163,7 @@ fun LiveVideoPlayerCard(
                         .fillMaxSize()
                         .background(
                             Brush.radialGradient(
-                                colors = listOf(errorAccent.copy(alpha = 0.22f), Color.Transparent),
+                                colors = listOf(errorAccent.copy(alpha = 0.24f), Color.Transparent),
                                 radius = 420f
                             )
                         )
@@ -152,15 +177,15 @@ fun LiveVideoPlayerCard(
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = Color.White.copy(alpha = 0.14f),
-                        modifier = Modifier.size(52.dp)
+                        color = Color.White.copy(alpha = 0.16f),
+                        modifier = Modifier.size(56.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.VideocamOff,
                                 contentDescription = null,
                                 tint = Color.White.copy(alpha = 0.90f),
-                                modifier = Modifier.size(26.dp)
+                                modifier = Modifier.size(24.dp)
                             )
                         }
                     }
@@ -176,6 +201,19 @@ fun LiveVideoPlayerCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.78f)
                     )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Button(
+                        onClick = {
+                            hasError = false
+                            isBuffering = true
+                            exoPlayer.prepare()
+                            exoPlayer.playWhenReady = true
+                        },
+                        shapes = ButtonDefaults.shapes(),
+                        modifier = Modifier.heightIn(min = 44.dp)
+                    ) {
+                        Text(appStrings.retry, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }
@@ -198,7 +236,7 @@ fun LiveVideoPlayerCard(
                         colors = listOf(Color(0xC0090D16), Color.Transparent)
                     )
                 )
-                .padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 18.dp),
+                .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {

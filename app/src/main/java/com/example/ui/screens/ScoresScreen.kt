@@ -6,15 +6,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -26,6 +19,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -83,7 +77,6 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -128,6 +121,10 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -148,6 +145,7 @@ import com.example.ui.components.SettingsActionButton
 import com.example.ui.components.TeamLogoBadge
 import com.example.ui.components.contrastOnAccent
 import com.example.ui.components.readableTeamAccent
+import com.example.ui.components.rememberAnimationsEnabled
 import com.example.ui.components.segmentedListItemShape
 import com.example.ui.i18n.appStrings
 import com.example.ui.i18n.extraStrings
@@ -199,7 +197,7 @@ fun ScoresScreen(
     val motionScheme = MaterialTheme.motionScheme
     val strings = appStrings
     val extra = extraStrings
-    var searchExpanded by remember { mutableStateOf(false) }
+    var searchExpanded by rememberSaveable { mutableStateOf(false) }
     var showTeamPicker by remember { mutableStateOf(false) }
     var selectedTrackedTeamKey by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -272,21 +270,21 @@ fun ScoresScreen(
     }
 
     val filteredMatches = remember(allTrackedMatches, selectedTrackedTeamKey, state.searchQuery) {
-        val q = state.searchQuery.trim().lowercase()
+        val q = state.searchQuery.trim()
         val teamKeyFilter = selectedTrackedTeamKey
         allTrackedMatches.filter { m ->
             val matchesTeamFilter = teamKeyFilter == null ||
                 "${m.league.id}_${m.awayTeam.id}" == teamKeyFilter ||
                 "${m.league.id}_${m.homeTeam.id}" == teamKeyFilter
             val matchesQuery = q.isEmpty() ||
-                m.homeTeam.shortName.lowercase().contains(q) ||
-                m.awayTeam.shortName.lowercase().contains(q) ||
-                m.homeTeam.name.lowercase().contains(q) ||
-                m.awayTeam.name.lowercase().contains(q) ||
-                m.homeTeam.abbreviation.lowercase().contains(q) ||
-                m.awayTeam.abbreviation.lowercase().contains(q) ||
-                m.league.displayName.lowercase().contains(q) ||
-                m.league.shortName.lowercase().contains(q)
+                m.homeTeam.shortName.contains(q, ignoreCase = true) ||
+                m.awayTeam.shortName.contains(q, ignoreCase = true) ||
+                m.homeTeam.name.contains(q, ignoreCase = true) ||
+                m.awayTeam.name.contains(q, ignoreCase = true) ||
+                m.homeTeam.abbreviation.contains(q, ignoreCase = true) ||
+                m.awayTeam.abbreviation.contains(q, ignoreCase = true) ||
+                m.league.displayName.contains(q, ignoreCase = true) ||
+                m.league.shortName.contains(q, ignoreCase = true)
             matchesTeamFilter && matchesQuery
         }
     }
@@ -318,7 +316,7 @@ fun ScoresScreen(
     val isScrolled by remember {
         derivedStateOf { mainListState.firstVisibleItemIndex > 0 || mainListState.firstVisibleItemScrollOffset > 12 }
     }
-    val showScrollToTop by remember {
+    val showScrollToTop by remember(hasAnyTracking) {
         derivedStateOf { hasAnyTracking && mainListState.firstVisibleItemIndex >= 4 }
     }
 
@@ -417,8 +415,8 @@ fun ScoresScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .hazeSource(hazeState),
-                        contentPadding = PaddingValues(top = headerHeightDp + 10.dp, bottom = navBarBottom + 98.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        contentPadding = PaddingValues(top = headerHeightDp + 8.dp, bottom = navBarBottom + 98.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         item(key = "date_switcher") {
                             DateSwitcherStrip(
@@ -456,7 +454,7 @@ fun ScoresScreen(
                                     contentPadding = PaddingValues(horizontal = 16.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(top = 6.dp, bottom = 14.dp)
+                                        .padding(top = 6.dp, bottom = 12.dp)
                                 ) { index ->
                                     val heroMatch = featuredMatches[index]
                                     FeaturedLiveHeroCard(
@@ -677,30 +675,33 @@ fun ScoresScreen(
                     .widthIn(max = 760.dp)
                     .align(Alignment.CenterHorizontally)
                     .statusBarsPadding()
-                    .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 4.dp),
+                    .padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier
                         .weight(1f)
                         .padding(end = 8.dp)
                 ) {
                     Text(
                         text = strings.appName,
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.ExtraBold,
+                        style = MaterialTheme.typography.headlineMediumEmphasized,
                         color = MaterialTheme.colorScheme.onBackground,
                         maxLines = 2,
                         overflow = TextOverflow.Visible,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable(enabled = hasAnyTracking) {
+                        modifier = Modifier.padding(vertical = 4.dp)
+                            .semantics { heading() }
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(enabled = hasAnyTracking, role = Role.Button) {
                                 coroutineScope.launch { mainListState.animateScrollToItem(0) }
                             }
                     )
                     val mastheadLocale = LocalLocale.current.platformLocale
+                    val mastheadDateFormat = remember(mastheadLocale) {
+                        java.text.SimpleDateFormat("M/d", mastheadLocale)
+                    }
                     val trackedLive = remember(hasAnyTracking, allTrackedMatches) {
                         if (hasAnyTracking) allTrackedMatches.count { it.status == MatchStatus.LIVE } else 0
                     }
@@ -713,7 +714,7 @@ fun ScoresScreen(
                                 val cal = java.util.Calendar.getInstance().apply {
                                     add(java.util.Calendar.DAY_OF_YEAR, state.selectedDateOffset)
                                 }
-                                java.text.SimpleDateFormat("M/d", mastheadLocale).format(cal.time)
+                                mastheadDateFormat.format(cal.time)
                             }
                         }
                     }
@@ -741,12 +742,13 @@ fun ScoresScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(enabled = hasAnyTracking, onClickLabel = strings.refresh) {
+                            .clip(CircleShape)
+                            .clickable(enabled = hasAnyTracking, onClickLabel = strings.refresh, role = Role.Button) {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 onRefresh()
                             }
-                            .padding(vertical = 2.dp)
+                            .heightIn(min = 48.dp)
+                            .padding(vertical = 6.dp)
                             .testTag("scores_refresh_button")
                     ) {
                         AnimatedVisibility(
@@ -754,7 +756,7 @@ fun ScoresScreen(
                             enter = scaleIn(motionScheme.fastSpatialSpec()) + fadeIn(motionScheme.fastEffectsSpec()),
                             exit = scaleOut(motionScheme.fastSpatialSpec()) + fadeOut(motionScheme.fastEffectsSpec())
                         ) {
-                            PulsingLiveDot(size = 5.dp)
+                            PulsingLiveDot(size = 6.dp)
                         }
                         AnimatedContent(
                             targetState = summaryText,
@@ -808,7 +810,7 @@ fun ScoresScreen(
                                 AnimatedContent(
                                     targetState = searchExpanded,
                                     transitionSpec = {
-                                        (scaleIn(motionScheme.fastSpatialSpec(), initialScale = 0.7f) + fadeIn(motionScheme.fastEffectsSpec()))
+                                        (scaleIn(motionScheme.fastSpatialSpec(), initialScale = 0.65f) + fadeIn(motionScheme.fastEffectsSpec()))
                                             .togetherWith(scaleOut(motionScheme.fastSpatialSpec(), targetScale = 0.7f) + fadeOut(motionScheme.fastEffectsSpec()))
                                     },
                                     label = "search_toggle_icon",
@@ -816,9 +818,9 @@ fun ScoresScreen(
                                 ) { expanded ->
                                     Icon(
                                         imageVector = if (expanded) Icons.Rounded.Close else Icons.Rounded.Search,
-                                        contentDescription = strings.searchCd,
+                                        contentDescription = if (expanded) strings.close else strings.searchCd,
                                         tint = searchIconTint,
-                                        modifier = Modifier.size(21.dp)
+                                        modifier = Modifier.size(24.dp)
                                     )
                                 }
                             }
@@ -830,7 +832,7 @@ fun ScoresScreen(
                                     imageVector = Icons.Rounded.Add,
                                     contentDescription = extra.homeAddTeamCd,
                                     tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(22.dp)
+                                    modifier = Modifier.size(24.dp)
                                 )
                             }
                         }
@@ -866,7 +868,7 @@ fun ScoresScreen(
                             }
                         }
                     },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
                     colors = TextFieldDefaults.colors(
                         focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -903,7 +905,7 @@ fun ScoresScreen(
             exit = scaleOut(motionScheme.fastSpatialSpec()) + fadeOut(motionScheme.fastEffectsSpec()),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 18.dp, bottom = scrollTopBottomPadding)
+                .padding(end = 16.dp, bottom = scrollTopBottomPadding)
         ) {
             Surface(
                 onClick = {
@@ -913,7 +915,6 @@ fun ScoresScreen(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.secondaryContainer,
                 tonalElevation = 4.dp,
-                shadowElevation = 4.dp,
                 modifier = Modifier
                     .size(48.dp)
                     .testTag("scores_scroll_to_top")
@@ -975,25 +976,28 @@ private fun EmptyTrackingHomeState(
         animationSpec = motion.fastSpatialSpec(),
         label = "empty_plus_press_scale"
     )
-    val pulseTransition = rememberInfiniteTransition(label = "empty_plus_halo")
-    val haloScale = pulseTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.24f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1900, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "empty_plus_halo_scale"
-    )
-    val haloAlpha = pulseTransition.animateFloat(
-        initialValue = 0.28f,
-        targetValue = 0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1900, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "empty_plus_halo_alpha"
-    )
+    val haloScale = remember { Animatable(1f) }
+    val haloAlpha = remember { Animatable(0.28f) }
+    val animationsEnabled = rememberAnimationsEnabled()
+    LaunchedEffect(animationsEnabled) {
+        if (!animationsEnabled) {
+            haloScale.snapTo(1f)
+            haloAlpha.snapTo(0.28f)
+            return@LaunchedEffect
+        }
+        launch {
+            while (true) {
+                haloScale.snapTo(1f)
+                haloScale.animateTo(1.24f, motion.slowEffectsSpec())
+            }
+        }
+        launch {
+            while (true) {
+                haloAlpha.snapTo(0.28f)
+                haloAlpha.animateTo(0f, motion.slowEffectsSpec())
+            }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -1010,7 +1014,7 @@ private fun EmptyTrackingHomeState(
                 .drawBehind {
                     drawCircle(
                         brush = Brush.radialGradient(
-                            colors = listOf(primary.copy(alpha = 0.14f), Color.Transparent)
+                            colors = listOf(primary.copy(alpha = 0.16f), Color.Transparent)
                         ),
                         radius = size.minDimension * 0.5f
                     )
@@ -1037,14 +1041,14 @@ private fun EmptyTrackingHomeState(
                             translationX = xOff.toPx()
                             translationY = yOff.toPx()
                         }
-                        .size(34.dp)
+                        .size(36.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = icon,
                             contentDescription = null,
                             tint = tint,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
@@ -1071,9 +1075,8 @@ private fun EmptyTrackingHomeState(
             Surface(
                 shape = CircleShape,
                 color = primary,
-                shadowElevation = 8.dp,
                 modifier = Modifier
-                    .size(84.dp)
+                    .size(88.dp)
                     .graphicsLayer {
                         val s = pressScale.value
                         scaleX = s
@@ -1084,6 +1087,7 @@ private fun EmptyTrackingHomeState(
                         interactionSource = interactionSource,
                         indication = androidx.compose.material3.ripple(),
                         onClickLabel = addTeamCd,
+                        role = Role.Button,
                         onClick = onAddClick
                     )
                     .testTag("home_empty_add_team_button")
@@ -1091,7 +1095,7 @@ private fun EmptyTrackingHomeState(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Rounded.Add,
-                        contentDescription = addTeamCd,
+                        contentDescription = null,
                         tint = onPrimary,
                         modifier = Modifier.size(40.dp)
                     )
@@ -1099,7 +1103,7 @@ private fun EmptyTrackingHomeState(
             }
         }
 
-        Spacer(modifier = Modifier.height(18.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
         Text(
             text = title,
@@ -1124,7 +1128,7 @@ private fun EmptyTrackingHomeState(
         FilledTonalButton(
             onClick = onAddClick,
             shapes = ButtonDefaults.shapes(),
-            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
+            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
             modifier = Modifier
                 .heightIn(min = 50.dp)
                 .testTag("home_empty_add_team_pill")
@@ -1138,7 +1142,7 @@ private fun EmptyTrackingHomeState(
             Text(
                 text = buttonLabel,
                 style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.SemiBold
             )
         }
     }
@@ -1160,6 +1164,7 @@ private fun TrackedTeamsFilterStrip(
     val primary = MaterialTheme.colorScheme.primary
     val outlineVariant = MaterialTheme.colorScheme.outlineVariant
     LazyRow(
+        modifier = Modifier.selectableGroup(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -1179,7 +1184,7 @@ private fun TrackedTeamsFilterStrip(
                         imageVector = Icons.Rounded.Add,
                         contentDescription = addCd,
                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(24.dp)
                     )
                 }
             }
@@ -1199,6 +1204,7 @@ private fun TrackedTeamsFilterStrip(
                     label = "tracked_all_fg"
                 )
                 Surface(
+                    selected = selected,
                     onClick = onSelectAll,
                     shape = CircleShape,
                     color = bg,
@@ -1209,14 +1215,15 @@ private fun TrackedTeamsFilterStrip(
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                     ) {
                         Text(
                             text = allLabel,
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
                             color = fg,
-                            maxLines = 1
+                            maxLines = 2,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Visible
                         )
                     }
                 }
@@ -1227,15 +1234,15 @@ private fun TrackedTeamsFilterStrip(
             item(key = "strip_divider") {
                 Box(
                     modifier = Modifier
-                        .padding(horizontal = 2.dp)
-                        .size(width = 1.dp, height = 22.dp)
+                        .padding(horizontal = 4.dp)
+                        .size(width = 1.dp, height = 20.dp)
                         .clip(CircleShape)
                         .background(outlineVariant.copy(alpha = 0.45f))
                 )
             }
         }
 
-        items(favoriteTeams, key = { it.teamKey }) { team ->
+        items(favoriteTeams.distinctBy { it.teamKey }, key = { it.teamKey }, contentType = { "tracked_team_chip" }) { team ->
             val selected = selectedTeamKey == team.teamKey
             val isLiveNow = team.teamKey in liveTeamKeys
             val teamAccent = readableTeamAccent(team.colorHex, primary)
@@ -1263,6 +1270,7 @@ private fun TrackedTeamsFilterStrip(
                 )
             }
             Surface(
+                selected = selected,
                 onClick = { onSelectTeam(team.teamKey) },
                 shape = CircleShape,
                 color = bg,
@@ -1272,14 +1280,15 @@ private fun TrackedTeamsFilterStrip(
                     .animateItem(
                         fadeInSpec = motion.fastEffectsSpec(),
                         fadeOutSpec = motion.fastEffectsSpec(),
-                        placementSpec = motion.fastSpatialSpec()
+                        placementSpec = motion.defaultSpatialSpec()
                     )
+                    .semantics { if (isLiveNow) stateDescription = "LIVE" }
                     .testTag("home_tracked_team_${team.teamKey}")
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(start = 8.dp, end = 14.dp, top = 8.dp, bottom = 8.dp)
+                    modifier = Modifier.padding(start = 8.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)
                 ) {
                     TeamLogoBadge(team = teamModel, size = 26.dp)
                     Text(
@@ -1287,7 +1296,8 @@ private fun TrackedTeamsFilterStrip(
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
                         color = fg,
-                        maxLines = 1
+                        maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Visible
                     )
                     if (isLiveNow) {
                         PulsingLiveDot(
@@ -1318,7 +1328,7 @@ private fun TrackedEmptyForDateCard(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
         Column(
             modifier = Modifier
@@ -1339,9 +1349,9 @@ private fun TrackedEmptyForDateCard(
                         )
                     )
                 }
-                .padding(horizontal = 24.dp, vertical = 28.dp),
+                .padding(horizontal = 16.dp, vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Box(
                 modifier = Modifier
@@ -1376,7 +1386,7 @@ private fun TrackedEmptyForDateCard(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (secondaryLabel != null && onSecondary != null) {
-                    OutlinedButton(
+                    FilledTonalButton(
                         onClick = onSecondary,
                         shapes = ButtonDefaults.shapes(),
                         modifier = Modifier.heightIn(min = 48.dp)
@@ -1506,7 +1516,7 @@ private fun DateSwitcherStrip(
                         modifier = Modifier
                             .height(48.dp)
                             .clip(CircleShape)
-                            .clickable(role = Role.Tab) {
+                            .selectable(selected = selected, role = Role.RadioButton) {
                                 if (selectedOffset != offset) {
                                     onSelect(offset)
                                     coroutineScope.launch {
@@ -1529,7 +1539,7 @@ private fun DateSwitcherStrip(
                             Text(
                                 text = label,
                                 style = MaterialTheme.typography.labelLarge,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                 color = fgColor,
                                 maxLines = 2
                             )
@@ -1580,6 +1590,7 @@ private fun DateSwitcherStrip(
             onDismissRequest = { showDatePicker = false },
             confirmButton = {
                 TextButton(
+                    shapes = ButtonDefaults.shapes(),
                     onClick = {
                         pickerState.selectedDateMillis?.let { pickedUtc ->
                             val diffDays = Math.round((pickedUtc - todayUtcMillis) / 86_400_000.0).toInt()
@@ -1593,7 +1604,7 @@ private fun DateSwitcherStrip(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showDatePicker = false }) {
+                TextButton(shapes = ButtonDefaults.shapes(), onClick = { showDatePicker = false }) {
                     Text(strings.cancel)
                 }
             }
@@ -1621,13 +1632,14 @@ private fun SectionLabelHeader(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (isLive) {
-            PulsingLiveDot(size = 7.dp, color = liveColor)
+            PulsingLiveDot(size = 8.dp, color = liveColor)
         }
         Text(
             text = title,
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
-            fontWeight = FontWeight.ExtraBold
+            fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier.semantics { heading() }
         )
         AnimatedContent(
             targetState = badge,
@@ -1644,7 +1656,7 @@ private fun SectionLabelHeader(
                 modifier = Modifier
                     .clip(CircleShape)
                     .background(
-                        if (isLive) liveColor.copy(alpha = 0.14f)
+                        if (isLive) liveColor.copy(alpha = 0.16f)
                         else MaterialTheme.colorScheme.surfaceContainerHighest
                     )
                     .padding(horizontal = 8.dp, vertical = 2.dp)
@@ -1674,7 +1686,7 @@ private fun MatchCardSkeletonList(hint: String) {
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
         ) {
             ContainedLoadingIndicator(modifier = Modifier.size(28.dp))
@@ -1691,8 +1703,8 @@ private fun MatchCardSkeletonList(hint: String) {
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Box(
                         modifier = Modifier
@@ -1708,11 +1720,11 @@ private fun MatchCardSkeletonList(hint: String) {
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(28.dp)
+                                        .size(34.dp)
                                         .clip(CircleShape)
                                         .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                                 )
@@ -1759,7 +1771,7 @@ private fun EmptyOrErrorBlock(
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Box(
                 modifier = Modifier.size(88.dp),
@@ -1774,7 +1786,7 @@ private fun EmptyOrErrorBlock(
                 Surface(
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.size(62.dp)
+                    modifier = Modifier.size(60.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(

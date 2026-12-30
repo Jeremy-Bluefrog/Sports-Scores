@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -142,7 +144,7 @@ fun LeagueLeadersView(
             ) {
                 groups.forEach { group ->
                     item(key = "leader_group_${group.categoryName}") {
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -165,7 +167,7 @@ fun LeagueLeadersView(
                                 Surface(
                                     shape = segmentedListItemShape(idx, group.entries.size),
                                     color = if (idx == 0) {
-                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
                                     } else {
                                         MaterialTheme.colorScheme.surfaceContainer
                                     },
@@ -174,9 +176,9 @@ fun LeagueLeadersView(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                            .padding(horizontal = 16.dp, vertical = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         Box(
                                             modifier = Modifier.width(24.dp),
@@ -189,7 +191,7 @@ fun LeagueLeadersView(
                                                         style = MaterialTheme.typography.labelSmall,
                                                         fontWeight = FontWeight.Bold,
                                                         color = MaterialTheme.colorScheme.onPrimary,
-                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                                     )
                                                 }
                                             } else {
@@ -204,7 +206,6 @@ fun LeagueLeadersView(
                                             playerName = entry.playerName,
                                             headshotUrl = entry.headshotUrl,
                                             headshotUrls = entry.headshotUrls,
-                                            fallbackLogoUrl = entry.teamLogoUrl,
                                             teamColorHex = entry.teamColorHex,
                                             jerseyNumber = entry.jerseyNumber,
                                             size = 44.dp
@@ -237,7 +238,7 @@ fun LeagueLeadersView(
                                                 style = ClockMonoStyle,
                                                 fontWeight = FontWeight.ExtraBold,
                                                 color = if (idx == 0) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                             )
                                         }
                                     }
@@ -338,13 +339,13 @@ fun RankingsView(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.width(34.dp)
+                                modifier = Modifier.width(36.dp)
                             ) {
                                 Text(
                                     text = "${entry.rank}",
@@ -353,12 +354,17 @@ fun RankingsView(
                                     color = if (entry.rank <= 5) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                                 )
                                 if (delta != 0) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.clearAndSetSemantics {
+                                            contentDescription = if (delta > 0) "+$delta" else "$delta"
+                                        }
+                                    ) {
                                         Icon(
                                             imageVector = if (delta > 0) Icons.Rounded.ArrowDropUp else Icons.Rounded.ArrowDropDown,
                                             contentDescription = null,
                                             tint = if (delta > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                                            modifier = Modifier.size(14.dp)
+                                            modifier = Modifier.size(16.dp)
                                         )
                                         Text(
                                             text = "${kotlin.math.abs(delta)}",
@@ -394,7 +400,7 @@ fun RankingsView(
                                 }
                             }
                             Column(modifier = Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(
                                         text = entry.teamName,
                                         style = MaterialTheme.typography.titleSmall,
@@ -408,7 +414,7 @@ fun RankingsView(
                                             imageVector = Icons.Rounded.Favorite,
                                             contentDescription = null,
                                             tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(14.dp)
+                                            modifier = Modifier.size(16.dp)
                                         )
                                     }
                                 }
@@ -426,7 +432,7 @@ fun RankingsView(
                                         text = "${entry.points} pts",
                                         style = ClockMonoStyle,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                     )
                                 }
                             }
@@ -460,7 +466,7 @@ fun TeamRosterAndInjuriesSection(
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (injuries.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -489,16 +495,16 @@ fun TeamRosterAndInjuriesSection(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             PlayerAvatar(
                                 playerName = inj.playerName,
                                 headshotUrl = inj.headshotUrl,
                                 headshotUrls = inj.headshotUrls,
                                 teamColorHex = inj.teamColorHex,
-                                size = 38.dp
+                                size = 40.dp
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
@@ -527,7 +533,7 @@ fun TeamRosterAndInjuriesSection(
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isOut) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onTertiaryContainer,
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                 )
                             }
                         }
@@ -537,7 +543,7 @@ fun TeamRosterAndInjuriesSection(
         }
 
         if (players.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -563,9 +569,9 @@ fun TeamRosterAndInjuriesSection(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             PlayerAvatar(
                                 playerName = p.playerName,

@@ -3,7 +3,6 @@ package com.example.ui.screens
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
 import android.content.Intent
-import android.net.Uri
 import androidx.core.net.toUri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -20,7 +19,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +31,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -57,7 +56,6 @@ import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircleFilled
 import androidx.compose.material.icons.rounded.Translate
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.DropdownMenuItem
@@ -72,7 +70,6 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -92,12 +89,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -107,10 +103,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -134,6 +128,9 @@ import com.example.ui.components.leagueIcon
 import com.example.ui.components.predictiveBackSurface
 import com.example.ui.components.segmentedListItemShape
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import com.example.ui.i18n.appStrings
 import com.example.ui.i18n.extraStrings
 import com.example.ui.i18n.localizedDisplayName
@@ -152,8 +149,41 @@ private val articleHttpClient: okhttp3.OkHttpClient by lazy {
         .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
         .readTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
         .callTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+        // Reuse connections across article opens and retry a dropped
+        // connection once instead of showing an empty reader.
+        .connectionPool(okhttp3.ConnectionPool(4, 5, java.util.concurrent.TimeUnit.MINUTES))
+        .retryOnConnectionFailure(true)
         .build()
 }
+// Numeric HTML entities (&#8217; / &#x2019;) appear constantly in article
+// bodies; decode them so full text never shows raw entity codes.
+private val articleNumericEntityRegex = Regex("&#(x[0-9a-fA-F]+|[0-9]+);")
+private fun decodeArticleEntities(text: String): String {
+    val numericDecoded = articleNumericEntityRegex.replace(text) { m ->
+        val raw = m.groupValues[1]
+        val code = if (raw.startsWith("x") || raw.startsWith("X")) {
+            raw.drop(1).toIntOrNull(16)
+        } else {
+            raw.toIntOrNull()
+        }
+        // Keep the original text for invalid/out-of-range codes.
+        if (code != null && code in 1..0x10FFFF) {
+            String(Character.toChars(code))
+        } else {
+            m.value
+        }
+    }
+    return numericDecoded
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&nbsp;", " ")
+        // &amp; last: decoding it first would turn "&amp;quot;" into a quote.
+        .replace("&amp;", "&")
+}
+// Parsed full-text paragraphs per article id, so reopening the same story
+// does not re-download and re-parse the whole page. Bounded LRU.
 private val articleParagraphRegex = Regex("<p[^>]*>(.*?)</p>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
 private val articleTagRegex = Regex("<[^>]+>")
 private val articleWhitespaceRegex = Regex("\\s+")
@@ -185,8 +215,8 @@ fun NewsScreen(
     val targetLangCode = strings.language.googleTranslateCode
     var showFeedTranslations by remember { mutableStateOf(true) }
     var readerArticle by remember { mutableStateOf<NewsArticle?>(null) }
-    var searchQuery by remember { mutableStateOf("") }
-    var newsFilter by remember { mutableIntStateOf(0) } // 0=All, 1=Video, 2=Saved
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var newsFilter by rememberSaveable { mutableStateOf(0) } // 0=All, 1=Video, 2=Saved
     val videoScope = rememberCoroutineScope()
     val videoBackController = remember { PredictiveBackGestureController() }
     var videoHeightPx by remember { mutableFloatStateOf(400f) }
@@ -244,12 +274,20 @@ fun NewsScreen(
             }
             else -> state.news
         }
-        val q = searchQuery.trim().lowercase()
-        if (q.isEmpty()) base else base.filter { it.headline.lowercase().contains(q) || it.description.lowercase().contains(q) }
+        val q = searchQuery.trim()
+        val filtered = if (q.isEmpty()) base else base.filter { it.headline.contains(q, ignoreCase = true) || it.description.contains(q, ignoreCase = true) }
+        // One story once: duplicate ids (e.g. from the saved list) would
+        // otherwise repeat the lead story in the feed below it.
+        filtered.distinctBy { it.id }
     }
     val leadArticle = displayedNews.firstOrNull()
-    val restNews = remember(displayedNews) { displayedNews.drop(1).distinctBy { it.id } }
+    val restNews = remember(displayedNews, leadArticle?.id) {
+        displayedNews.drop(1).filter { it.id != leadArticle?.id }
+    }
     val listState = rememberLazyListState()
+    LaunchedEffect(state.selectedNewsLeague, newsFilter) {
+        listState.scrollToItem(0)
+    }
     val density = LocalDensity.current
     var headerHeightPx by remember { mutableIntStateOf(0) }
     val headerHeightDp = remember(headerHeightPx, density) {
@@ -293,7 +331,7 @@ fun NewsScreen(
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         ContainedLoadingIndicator(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -355,13 +393,13 @@ fun NewsScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .hazeSource(hazeState),
-                    contentPadding = PaddingValues(top = headerHeightDp + 12.dp, bottom = navBarBottom + 108.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    contentPadding = PaddingValues(top = headerHeightDp + 8.dp, bottom = navBarBottom + 98.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     if (activeVideo != null && !activeVideo.streamUrl.isNullOrBlank()) {
                         item(key = "active_video_player") {
                             Column(
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier
                                     .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
                                     .animateItem(
@@ -376,7 +414,7 @@ fun NewsScreen(
                                         controller = videoBackController,
                                         active = true,
                                         maxScaleReduction = 0.08f,
-                                        cornerRadius = 24.dp
+                                        cornerRadius = 28.dp
                                     )
                             ) {
                                 LiveVideoPlayerCard(
@@ -385,14 +423,14 @@ fun NewsScreen(
                                     onClose = onCloseVideo
                                 )
                                 Surface(
-                                    shape = RoundedCornerShape(22.dp),
+                                    shape = RoundedCornerShape(20.dp),
                                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(14.dp),
+                                            .padding(16.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
@@ -467,13 +505,13 @@ fun NewsScreen(
                                                 modifier = Modifier
                                                     .weight(1f)
                                                     .animateWidth(filterInteractions[idx])
-                                                    .height(44.dp)
+                                                    .heightIn(min = 48.dp)
                                                     .testTag("news_filter_$idx")
                                             ) {
                                                 Text(
                                                     text = label,
                                                     style = MaterialTheme.typography.labelLarge,
-                                                    fontWeight = FontWeight.Bold,
+                                                    fontWeight = FontWeight.SemiBold,
                                                     maxLines = 2
                                                 )
                                             }
@@ -498,7 +536,7 @@ fun NewsScreen(
                             val extra = extraStrings
                             val emptyLocale = LocalLocale.current.platformLocale
                             Surface(
-                                shape = RoundedCornerShape(24.dp),
+                                shape = RoundedCornerShape(28.dp),
                                 color = MaterialTheme.colorScheme.surfaceContainer,
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp)
                             ) {
@@ -528,7 +566,7 @@ fun NewsScreen(
                                 onToggleSave = { onToggleSaveArticle(leadArticle) },
                                 onClick = { readerArticle = leadArticle },
                                 modifier = Modifier
-                                    .padding(start = 16.dp, end = 16.dp, bottom = 14.dp)
+                                    .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
                                     .animateItem(fadeInSpec = MaterialTheme.motionScheme.fastEffectsSpec(), fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec(), placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec())
                             )
                         }
@@ -610,11 +648,11 @@ fun NewsScreen(
                 ) {
                     Text(
                         text = strings.navNews,
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.headlineMediumEmphasized,
+                        color = MaterialTheme.colorScheme.onBackground,
                         maxLines = 2,
-                        overflow = TextOverflow.Visible
+                        overflow = TextOverflow.Visible,
+                        modifier = Modifier.semantics { heading() }
                     )
                     Text(
                         text = state.selectedNewsLeague.localizedDisplayName(strings.language),
@@ -640,6 +678,7 @@ fun NewsScreen(
                         label = "news_trans_btn_bg"
                     )
                     FilledTonalIconButton(
+                        enabled = !isTranslatingFeed,
                         onClick = {
                             if (hasAnyTranslated) {
                                 showFeedTranslations = !showFeedTranslations
@@ -659,7 +698,7 @@ fun NewsScreen(
                         modifier = Modifier.testTag("news_translate_feed_button")
                     ) {
                         if (isTranslatingFeed) {
-                            LoadingIndicator(modifier = Modifier.size(18.dp))
+                            LoadingIndicator(modifier = Modifier.size(20.dp).semantics { contentDescription = strings.translateFeedAction })
                         } else {
                             Icon(
                                 imageVector = Icons.Rounded.Translate,
@@ -707,21 +746,28 @@ fun NewsScreen(
         LaunchedEffect(article.id) {
             if (fullParagraphs.isNotEmpty()) return@LaunchedEffect
             val url = article.articleUrl ?: return@LaunchedEffect
+            val cachedParagraphs = articleParagraphCache.get(article.id)
+            if (cachedParagraphs != null) {
+                fullParagraphs = cachedParagraphs
+                return@LaunchedEffect
+            }
             loadingFull = true
             val fetched = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching {
                     val req = okhttp3.Request.Builder().url(url)
                         .header("User-Agent", "Mozilla/5.0 (Android) SportsScores")
                         .build()
-                    val html = articleHttpClient.newCall(req).execute().use { resp -> resp.body?.let { resp.peekBody(2_000_000L).string() }.orEmpty() }
+                    val html = articleHttpClient.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) return@use ""
+                        val type = resp.header("Content-Type").orEmpty()
+                        if (type.isNotBlank() && !type.contains("html", ignoreCase = true)) return@use ""
+                        resp.body?.let { resp.peekBody(2_000_000L).string() }.orEmpty()
+                    }
                     articleParagraphRegex
                         .findAll(html)
                         .map { m ->
-                            m.groupValues[1]
-                                .replace(articleTagRegex, "")
-                                .replace("&amp;", "&").replace("&quot;", "\"")
-                                .replace("&#39;", "'").replace("&apos;", "'")
-                                .replace("&nbsp;", " ").replace(articleWhitespaceRegex, " ").trim()
+                            decodeArticleEntities(m.groupValues[1].replace(articleTagRegex, ""))
+                                .replace(articleWhitespaceRegex, " ").trim()
                         }
                         .filter { it.length >= 60 }
                         .distinct()
@@ -748,7 +794,7 @@ fun NewsScreen(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
-                    .padding(horizontal = 20.dp)
+                    .padding(horizontal = 16.dp)
                     .padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
@@ -756,7 +802,7 @@ fun NewsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(16f / 9f)
-                        .clip(RoundedCornerShape(24.dp))
+                        .clip(RoundedCornerShape(20.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 ) {
                     var sheetImgFailed by remember(article.imageUrl) { mutableStateOf(false) }
@@ -809,7 +855,7 @@ fun NewsScreen(
                         Text(
                             text = article.league.localizedShortName(strings.language),
                             style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                         )
@@ -858,6 +904,7 @@ fun NewsScreen(
                             )
                         }
                         FilledTonalButton(
+                            enabled = !isTranslating,
                             onClick = {
                                 when {
                                     isTranslating -> Unit
@@ -869,13 +916,13 @@ fun NewsScreen(
                                 }
                             },
                             shapes = ButtonDefaults.shapes(),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                             modifier = Modifier
                                 .height(48.dp)
                                 .testTag("reader_google_translate_button")
                         ) {
                             if (isTranslating) {
-                                LoadingIndicator(modifier = Modifier.size(15.dp))
+                                LoadingIndicator(modifier = Modifier.size(16.dp))
                             } else {
                                 Icon(
                                     imageVector = Icons.Rounded.Translate,
@@ -918,7 +965,7 @@ fun NewsScreen(
                             text = attribution,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
                 }
@@ -937,7 +984,7 @@ fun NewsScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
                             text = displayTitle,
-                            style = MaterialTheme.typography.headlineSmall.copy(lineHeight = 32.sp),
+                            style = MaterialTheme.typography.headlineSmallEmphasized.copy(lineHeight = 32.sp),
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -957,8 +1004,10 @@ fun NewsScreen(
                         indicatorColor = MaterialTheme.colorScheme.primary
                     )
                 }
-                fullParagraphs
-                    .filter { !displayDesc.contains(it.take(40)) }
+                val visibleParagraphs = remember(fullParagraphs, displayDesc) {
+                    fullParagraphs.filter { !displayDesc.contains(it.take(40)) }
+                }
+                visibleParagraphs
                     .forEach { para ->
                         Text(
                             text = para,
@@ -979,7 +1028,7 @@ fun NewsScreen(
                             .fillMaxWidth()
                             .height(52.dp)
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(strings.readFullArticle, fontWeight = FontWeight.Bold)
                     }
@@ -1006,7 +1055,7 @@ private fun AnimatedBookmarkIcon(
             initialized = true
             return@LaunchedEffect
         }
-        pop.animateTo(if (isSaved) 1.28f else 0.85f, motion.fastSpatialSpec())
+        pop.animateTo(if (isSaved) 1.2f else 0.85f, motion.fastSpatialSpec())
         pop.animateTo(1f, motion.fastSpatialSpec())
     }
     AnimatedContent(
@@ -1039,14 +1088,14 @@ private fun HighlightClipCard(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale = animateFloatAsState(
-        targetValue = if (pressed) 0.965f else 1f,
+        targetValue = if (pressed) 0.985f else 1f,
         animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "clip_press_scale"
     )
     Surface(
         onClick = onClick,
         interactionSource = interaction,
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier
             .width(248.dp)
@@ -1111,7 +1160,7 @@ private fun HighlightClipCard(
                                 imageVector = Icons.Rounded.PlayArrow,
                                 contentDescription = null,
                                 tint = Color(0xFF0E1320),
-                                modifier = Modifier.size(26.dp)
+                                modifier = Modifier.size(24.dp)
                             )
                         }
                     }
@@ -1121,26 +1170,26 @@ private fun HighlightClipCard(
                     color = Color(0xCC090D16),
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(10.dp)
+                        .padding(8.dp)
                 ) {
                     Text(
                         text = video.durationLabel,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                     )
                 }
             }
             Column(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
                     text = video.leagueName.uppercase(LocalLocale.current.platformLocale),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.4.sp,
+                    letterSpacing = 0.2.sp,
                     color = MaterialTheme.colorScheme.primary
                 )
                 Text(
@@ -1148,14 +1197,14 @@ private fun HighlightClipCard(
                     style = MaterialTheme.typography.titleSmall.copy(lineHeight = 20.sp),
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 3
+                    overflow = TextOverflow.Visible
                 )
                 if (video.description.isNotBlank()) {
                     Text(
                         text = video.description,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2
+                        overflow = TextOverflow.Visible
                     )
                 }
             }
@@ -1183,10 +1232,12 @@ private fun NewsLeadHeroCard(
             .fillMaxWidth()
             .testTag("news_card_${article.id}")
     ) {
+        // Min-height, not a fixed aspect ratio: a long headline/description
+        // grows the card instead of being clipped by the cover frame.
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(16f / 11f)
+                .heightIn(min = 264.dp)
                 .background(
                     Brush.linearGradient(
                         listOf(
@@ -1212,14 +1263,14 @@ private fun NewsLeadHeroCard(
                     model = heroRequest,
                     contentDescription = stringResource(R.string.cd_news_thumbnail),
                     onError = { heroFailed = true },
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.matchParentSize(),
                     contentScale = ContentScale.Crop
                 )
             } else {
                 Icon(
                     imageVector = leagueIcon(article.league),
                     contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.22f),
+                    tint = Color.White.copy(alpha = 0.24f),
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(24.dp)
@@ -1228,7 +1279,7 @@ private fun NewsLeadHeroCard(
             }
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .matchParentSize()
                     .background(
                         Brush.verticalGradient(
                             0.0f to Color(0x66090D16),
@@ -1255,14 +1306,14 @@ private fun NewsLeadHeroCard(
                 Surface(
                     shape = CircleShape,
                     color = heroSaveBg,
-                    modifier = Modifier.size(34.dp)
+                    modifier = Modifier.size(36.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         AnimatedBookmarkIcon(
                             isSaved = isSaved,
                             contentDescription = if (isSaved) extraStrings.unsaveArticleCd else extraStrings.saveArticleCd,
                             tint = Color.White,
-                            iconSize = 18.dp
+                            iconSize = 20.dp
                         )
                     }
                 }
@@ -1273,7 +1324,7 @@ private fun NewsLeadHeroCard(
                     color = Color(0xB8FFFFFF),
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(14.dp)
+                        .padding(16.dp)
                         .size(44.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -1281,7 +1332,7 @@ private fun NewsLeadHeroCard(
                             imageVector = Icons.Rounded.PlayArrow,
                             contentDescription = strings.videoNewsLabel,
                             tint = Color(0xFF0E1320),
-                            modifier = Modifier.size(26.dp)
+                            modifier = Modifier.size(24.dp)
                         )
                     }
                 }
@@ -1290,7 +1341,7 @@ private fun NewsLeadHeroCard(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                    .padding(start = 20.dp, end = 20.dp, top = 112.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
@@ -1303,7 +1354,7 @@ private fun NewsLeadHeroCard(
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
                     Text(
@@ -1316,16 +1367,15 @@ private fun NewsLeadHeroCard(
                             imageVector = Icons.Rounded.Translate,
                             contentDescription = null,
                             tint = Color.White.copy(alpha = 0.9f),
-                            modifier = Modifier.size(14.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }
                 Text(
                     text = translation?.headline ?: article.headline,
-                    style = MaterialTheme.typography.headlineSmall.copy(lineHeight = 30.sp),
-                    fontWeight = FontWeight.ExtraBold,
+                    style = MaterialTheme.typography.headlineSmallEmphasized.copy(lineHeight = 30.sp),
                     color = Color.White,
-                    maxLines = 4
+                    overflow = TextOverflow.Visible
                 )
                 val descText = translation?.description?.takeIf { it.isNotBlank() } ?: article.description
                 if (descText.isNotBlank()) {
@@ -1333,7 +1383,7 @@ private fun NewsLeadHeroCard(
                         text = descText,
                         style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
                         color = Color.White.copy(alpha = 0.82f),
-                        maxLines = 3
+                        overflow = TextOverflow.Visible
                     )
                 }
             }
@@ -1365,13 +1415,13 @@ private fun NewsCompactRowCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(5.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1396,7 +1446,7 @@ private fun NewsCompactRowCard(
                             imageVector = Icons.Rounded.Translate,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(13.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }
@@ -1405,7 +1455,6 @@ private fun NewsCompactRowCard(
                     style = MaterialTheme.typography.titleSmall.copy(lineHeight = 20.sp),
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 4,
                     overflow = TextOverflow.Visible
                 )
                 val deck = translation?.description?.takeIf { it.isNotBlank() } ?: article.description
@@ -1414,7 +1463,6 @@ private fun NewsCompactRowCard(
                         text = deck,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                        maxLines = 3,
                         overflow = TextOverflow.Visible
                     )
                 }
@@ -1423,7 +1471,7 @@ private fun NewsCompactRowCard(
                 modifier = Modifier
                     .width(104.dp)
                     .height(84.dp)
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                 contentAlignment = Alignment.Center
             ) {
@@ -1434,7 +1482,7 @@ private fun NewsCompactRowCard(
                         ImageRequest.Builder(rowContext)
                             .data(article.imageUrl)
                             .crossfade(150)
-                            .size(384, 312)
+                            .size(320, 260)
                             .memoryCachePolicy(CachePolicy.ENABLED)
                             .diskCachePolicy(CachePolicy.ENABLED)
                             .build()
@@ -1480,14 +1528,14 @@ private fun NewsCompactRowCard(
                     Surface(
                         shape = CircleShape,
                         color = rowSaveBg,
-                        modifier = Modifier.size(26.dp)
+                        modifier = Modifier.size(24.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             AnimatedBookmarkIcon(
                                 isSaved = isSaved,
                                 contentDescription = if (isSaved) extraStrings.unsaveArticleCd else extraStrings.saveArticleCd,
                                 tint = Color.White,
-                                iconSize = 14.dp
+                                iconSize = 16.dp
                             )
                         }
                     }

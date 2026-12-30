@@ -43,6 +43,11 @@ class PulseScoreWidgetProvider : AppWidgetProvider() {
             hideSpoilers: Boolean,
             updatedLabel: String
         ) {
+            // No widget on the home screen: skip sorting, prefs writes and
+            // RemoteViews work on every poll cycle.
+            val manager = AppWidgetManager.getInstance(context)
+            val component = ComponentName(context, PulseScoreWidgetProvider::class.java)
+            if (manager.getAppWidgetIds(component).isEmpty()) return
             val favKeys = favoriteTeams.map { "${it.leagueId}_${it.teamId}" }.toSet()
             val prioritized = matches
                 .sortedWith(
@@ -77,8 +82,11 @@ class PulseScoreWidgetProvider : AppWidgetProvider() {
                 )
             }
 
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
-                putString(KEY_ROWS, arr.toString())
+            val rowsJson = arr.toString()
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            if (prefs.getString(KEY_ROWS, null) == rowsJson) return
+            prefs.edit {
+                putString(KEY_ROWS, rowsJson)
                 putString(KEY_UPDATED, updatedLabel.ifBlank { "即時" })
             }
 

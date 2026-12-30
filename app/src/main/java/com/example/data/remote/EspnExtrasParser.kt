@@ -13,6 +13,7 @@ import com.example.data.model.TeamDirectoryEntry
 import com.example.data.model.TeamRankingEntry
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.ParsePosition
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -37,15 +38,22 @@ object EspnExtrasParser {
         override fun initialValue(): List<SimpleDateFormat> = isoFormats.map { pattern ->
             SimpleDateFormat(pattern, Locale.US).apply {
                 timeZone = TimeZone.getTimeZone("UTC")
+                isLenient = false
             }
         }
+    }
+
+    private val leagueLinkRegex = Regex("/league/([a-zA-Z0-9._-]+)")
+    private val teamLinkRegex = Regex("espn\\.com/([a-zA-Z0-9._-]+)/team/")
+    private val shortDateFormatter: ThreadLocal<SimpleDateFormat> = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("M/d", Locale.getDefault())
     }
 
     fun normalizeHttps(raw: String?): String? {
         val trimmed = raw?.trim().orEmpty()
         return when {
             trimmed.startsWith("https://", ignoreCase = true) -> trimmed
-            trimmed.startsWith("http://", ignoreCase = true) -> "https://" + trimmed.removePrefix("http://")
+            trimmed.startsWith("http://", ignoreCase = true) -> "https://" + trimmed.substring(7)
             trimmed.startsWith("//") -> "https:$trimmed"
             else -> null
         }
@@ -55,7 +63,7 @@ object EspnExtrasParser {
         // Only ESPN's current headshot for this athlete (current team jersey).
         // No constructed bucket URLs, images array, or other sources: those can
         // show an old team. No current headshot -> UI shows initials.
-        val href = athlete.optJSONObject("headshot")?.optString("href")
+        val href = athlete.optJSONObject("headshot")?.optCleanString("href")
             ?: (athlete.opt("headshot") as? String)
         val url = normalizeHttps(href) ?: return emptyList()
         return if (url.contains("espncdn.com")) listOf(url) else emptyList()
@@ -94,11 +102,9 @@ object EspnExtrasParser {
         if (raw.isBlank()) return 0L
         val formatters = isoFormatters.get() ?: return 0L
         for (fmt in formatters) {
-            try {
-                val parsed = fmt.parse(raw)
-                if (parsed != null) return parsed.time
-            } catch (_: Exception) {
-            }
+            val pos = ParsePosition(0)
+            val parsed = fmt.parse(raw, pos)
+            if (parsed != null && pos.index == raw.length) return parsed.time
         }
         return 0L
     }
@@ -106,7 +112,7 @@ object EspnExtrasParser {
     fun parseHeadToHeadGames(arr: JSONArray?): List<HeadToHeadGame> {
         if (arr == null || arr.length() == 0) return emptyList()
         val out = mutableListOf<HeadToHeadGame>()
-        val dateFmt = SimpleDateFormat("M/d", Locale.getDefault())
+        val dateFmt = shortDateFormatter.get() ?: SimpleDateFormat("M/d", Locale.getDefault())
         for (s in 0 until arr.length()) {
             val series = arr.optJSONObject(s) ?: continue
             val events = series.optJSONArray("events") ?: continue
@@ -118,7 +124,7 @@ object EspnExtrasParser {
                 var home: JSONObject? = null
                 for (c in 0 until comps.length()) {
                     val cObj = comps.optJSONObject(c) ?: continue
-                    when (cObj.optString("homeAway")) {
+                    when (cObj.optCleanString("homeAway")) {
                         "away" -> away = cObj
                         "home" -> home = cObj
                     }
@@ -129,20 +135,20 @@ object EspnExtrasParser {
 
                 val awayTeam = away.optJSONObject("team") ?: JSONObject()
                 val homeTeam = home.optJSONObject("team") ?: JSONObject()
-                val awayAbbr = awayTeam.optString("abbreviation", "AWY")
-                val homeAbbr = homeTeam.optString("abbreviation", "HME")
-                val awayScore = away.optString("score", "-").ifBlank { "-" }
-                val homeScore = home.optString("score", "-").ifBlank { "-" }
+                val awayAbbr = awayTeam.optCleanString("abbreviation", "AWY")
+                val homeAbbr = homeTeam.optCleanString("abbreviation", "HME")
+                val awayScore = away.optCleanString("score", "-").ifBlank { "-" }
+                val homeScore = home.optCleanString("score", "-").ifBlank { "-" }
                 val winnerAbbr = when {
                     away.optBoolean("winner", false) -> awayAbbr
                     home.optBoolean("winner", false) -> homeAbbr
                     else -> null
                 }
-                val dateMs = parseIsoMillis(ev.optString("date", ""))
-                val dateLabel = if (dateMs > 0L) dateFmt.format(Date(dateMs)) else ev.optString("shortDate", "")
+                val dateMs = parseIsoMillis(ev.optCleanString("date", ""))
+                val dateLabel = if (dateMs > 0L) dateFmt.format(Date(dateMs)) else ev.optCleanString("shortDate", "")
                 out.add(
                     HeadToHeadGame(
-                        eventId = ev.optString("id", "h2h_${s}_$e"),
+                        eventId = ev.optCleanString("id", "h2h_${s}_$e"),
                         dateLabel = dateLabel,
                         awayAbbr = awayAbbr,
                         homeAbbr = homeAbbr,
@@ -163,22 +169,22 @@ object EspnExtrasParser {
         for (i in 0 until arr.length()) {
             val teamGroup = arr.optJSONObject(i) ?: continue
             val teamObj = teamGroup.optJSONObject("team") ?: JSONObject()
-            val teamId = teamObj.optString("id", "")
-            val teamAbbr = teamObj.optString("abbreviation", "TM")
-            val teamColor = teamObj.optString("color").takeIf { it.isNotBlank() }
+            val teamId = teamObj.optCleanString("id", "")
+            val teamAbbr = teamObj.optCleanString("abbreviation", "TM")
+            val teamColor = teamObj.optCleanString("color").takeIf { it.isNotBlank() }
             val injuries = teamGroup.optJSONArray("injuries") ?: continue
             for (j in 0 until injuries.length()) {
                 val inj = injuries.optJSONObject(j) ?: continue
                 val athlete = inj.optJSONObject("athlete") ?: continue
-                val name = athlete.optString("displayName", athlete.optString("shortName", "")).trim()
+                val name = athlete.optCleanString("displayName", athlete.optCleanString("shortName", "")).trim()
                 if (name.isBlank()) continue
-                val pos = athlete.optJSONObject("position")?.optString("abbreviation", "").orEmpty()
-                val rawStatus = inj.optString("status", "")
-                    .ifBlank { inj.optJSONObject("type")?.optString("description", "").orEmpty() }
+                val pos = athlete.optJSONObject("position")?.optCleanString("abbreviation", "").orEmpty()
+                val rawStatus = inj.optCleanString("status", "")
+                    .ifBlank { inj.optJSONObject("type")?.optCleanString("description", "").orEmpty() }
                     .trim()
-                val detail = inj.optString("shortComment", "")
-                    .ifBlank { inj.optString("longComment", "") }
-                    .ifBlank { inj.optJSONObject("details")?.optString("type", "").orEmpty() }
+                val detail = inj.optCleanString("shortComment", "")
+                    .ifBlank { inj.optCleanString("longComment", "") }
+                    .ifBlank { inj.optJSONObject("details")?.optCleanString("type", "").orEmpty() }
                     .trim()
                 val candidates = buildHeadshotCandidates(athlete, league)
                 out.add(
@@ -225,21 +231,21 @@ object EspnExtrasParser {
             for (i in 0 until rosters.length()) {
                 val group = rosters.optJSONObject(i) ?: continue
                 val teamObj = group.optJSONObject("team") ?: JSONObject()
-                val teamId = teamObj.optString("id", "")
-                val teamAbbr = teamObj.optString("abbreviation", "")
-                val teamColor = teamObj.optString("color").takeIf { it.isNotBlank() }
-                val isHome = group.optString("homeAway") == "home" || (teamId.isNotBlank() && teamId == homeTeamId)
+                val teamId = teamObj.optCleanString("id", "")
+                val teamAbbr = teamObj.optCleanString("abbreviation", "")
+                val teamColor = teamObj.optCleanString("color").takeIf { it.isNotBlank() }
+                val isHome = group.optCleanString("homeAway") == "home" || (teamId.isNotBlank() && teamId == homeTeamId)
                 val target = if (isHome) home else away
                 val entries = group.optJSONArray("roster") ?: continue
                 for (j in 0 until entries.length()) {
                     val entry = entries.optJSONObject(j) ?: continue
                     val athlete = entry.optJSONObject("athlete") ?: continue
-                    val name = athlete.optString("displayName", athlete.optString("shortName", "")).trim()
+                    val name = athlete.optCleanString("displayName", athlete.optCleanString("shortName", "")).trim()
                     if (name.isBlank()) continue
-                    val shortName = athlete.optString("shortName", name).ifBlank { name }
-                    val jersey = entry.optString("jersey", "").ifBlank { athlete.optString("jersey", "") }.takeIf { it.isNotBlank() }
-                    val pos = entry.optJSONObject("position")?.optString("abbreviation", "")
-                        ?.ifBlank { athlete.optJSONObject("position")?.optString("abbreviation", "").orEmpty() }
+                    val shortName = athlete.optCleanString("shortName", name).ifBlank { name }
+                    val jersey = entry.optCleanString("jersey", "").ifBlank { athlete.optCleanString("jersey", "") }.takeIf { it.isNotBlank() }
+                    val pos = entry.optJSONObject("position")?.optCleanString("abbreviation", "")
+                        ?.ifBlank { athlete.optJSONObject("position")?.optCleanString("abbreviation", "").orEmpty() }
                         .orEmpty()
                     val isStarter = entry.optBoolean("starter", false)
                     val candidates = buildHeadshotCandidates(athlete, league)
@@ -270,9 +276,9 @@ object EspnExtrasParser {
         for (i in 0 until bsPlayers.length()) {
             val teamEntry = bsPlayers.optJSONObject(i) ?: continue
             val teamObj = teamEntry.optJSONObject("team") ?: JSONObject()
-            val teamId = teamObj.optString("id", "")
-            val teamAbbr = teamObj.optString("abbreviation", "")
-            val teamColor = teamObj.optString("color").takeIf { it.isNotBlank() }
+            val teamId = teamObj.optCleanString("id", "")
+            val teamAbbr = teamObj.optCleanString("abbreviation", "")
+            val teamColor = teamObj.optCleanString("color").takeIf { it.isNotBlank() }
             val isHome = (teamId.isNotBlank() && teamId == homeTeamId) || (awayTeamId.isNotBlank() && teamId != awayTeamId && i == 1)
             val target = if (isHome) home else away
             val statGroup = teamEntry.optJSONArray("statistics")?.optJSONObject(0) ?: continue
@@ -280,15 +286,15 @@ object EspnExtrasParser {
             for (a in 0 until athletes.length()) {
                 val aObj = athletes.optJSONObject(a) ?: continue
                 val athlete = aObj.optJSONObject("athlete") ?: continue
-                val name = athlete.optString("displayName", athlete.optString("shortName", "")).trim()
+                val name = athlete.optCleanString("displayName", athlete.optCleanString("shortName", "")).trim()
                 if (name.isBlank()) continue
                 val candidates = buildHeadshotCandidates(athlete, league)
                 target.add(
                     LineupPlayer(
                         playerName = name,
-                        shortName = athlete.optString("shortName", name),
-                        jerseyNumber = athlete.optString("jersey", "").takeIf { it.isNotBlank() },
-                        position = athlete.optJSONObject("position")?.optString("abbreviation", "").orEmpty(),
+                        shortName = athlete.optCleanString("shortName", name),
+                        jerseyNumber = athlete.optCleanString("jersey", "").takeIf { it.isNotBlank() },
+                        position = athlete.optJSONObject("position")?.optCleanString("abbreviation", "").orEmpty(),
                         isStarter = aObj.optBoolean("starter", false),
                         teamId = teamId,
                         teamAbbr = teamAbbr,
@@ -324,8 +330,8 @@ object EspnExtrasParser {
         }
 
         val pc = root.optJSONArray("pickcenter")?.optJSONObject(0)
-        val provider = pc?.optJSONObject("provider")?.optString("name", "")?.takeIf { it.isNotBlank() }
-        val spread = pc?.optString("details", "")?.trim()?.takeIf { it.isNotBlank() }
+        val provider = pc?.optJSONObject("provider")?.optCleanString("name", "")?.takeIf { it.isNotBlank() }
+        val spread = pc?.optCleanString("details", "")?.trim()?.takeIf { it.isNotBlank() }
         val ouVal = pc?.optDouble("overUnder", Double.NaN) ?: Double.NaN
         val overUnder = if (!ouVal.isNaN() && ouVal > 0.0) {
             if (ouVal % 1.0 == 0.0) ouVal.toInt().toString() else ouVal.toString()
@@ -360,7 +366,7 @@ object EspnExtrasParser {
             if (rawX.isNaN() || rawY.isNaN()) continue
             // ESPN basketball half-court coordinates are typically x in [0, 50], y in [0, 47]
             if (rawX < -5.0 || rawX > 60.0 || rawY < -5.0 || rawY > 55.0) continue
-            val teamId = play.optJSONObject("team")?.optString("id").orEmpty()
+            val teamId = play.optJSONObject("team")?.optCleanString("id").orEmpty()
             val normX = (rawX.toFloat() / 50f).coerceIn(0f, 1f)
             val normY = (rawY.toFloat() / 47f).coerceIn(0f, 1f)
             out.add(
@@ -369,7 +375,7 @@ object EspnExtrasParser {
                     y = normY,
                     isMade = play.optBoolean("scoringPlay", false),
                     isHomeTeam = teamId.isNotBlank() && teamId == homeTeamId,
-                    description = play.optString("text", "")
+                    description = play.optCleanString("text", "")
                 )
             )
             if (out.size >= 160) break
@@ -387,18 +393,18 @@ object EspnExtrasParser {
         val groups = mutableListOf<LeagueLeaderGroup>()
         for (i in 0 until rawCats.length()) {
             val cat = rawCats.optJSONObject(i) ?: continue
-            val catName = cat.optString("displayName", cat.optString("name", "")).trim()
+            val catName = cat.optCleanString("displayName", cat.optCleanString("name", "")).trim()
             val leaders = cat.optJSONArray("leaders") ?: continue
             val entries = mutableListOf<LeagueLeaderEntry>()
             for (j in 0 until leaders.length()) {
                 val item = leaders.optJSONObject(j) ?: continue
                 val athlete = item.optJSONObject("athlete") ?: continue
-                val name = athlete.optString("displayName", athlete.optString("shortName", "")).trim()
+                val name = athlete.optCleanString("displayName", athlete.optCleanString("shortName", "")).trim()
                 if (name.isBlank()) continue
                 val team = item.optJSONObject("team") ?: athlete.optJSONObject("team") ?: JSONObject()
                 val teamLogo = normalizeHttps(
-                    team.optString("logo").ifBlank {
-                        team.optJSONArray("logos")?.optJSONObject(0)?.optString("href").orEmpty()
+                    team.optCleanString("logo").ifBlank {
+                        team.optJSONArray("logos")?.optJSONObject(0)?.optCleanString("href").orEmpty()
                     }
                 )
                 val candidates = buildHeadshotCandidates(athlete, league)
@@ -406,14 +412,14 @@ object EspnExtrasParser {
                     LeagueLeaderEntry(
                         rank = j + 1,
                         playerName = name,
-                        position = athlete.optJSONObject("position")?.optString("abbreviation", "").orEmpty(),
-                        teamAbbr = team.optString("abbreviation", ""),
+                        position = athlete.optJSONObject("position")?.optCleanString("abbreviation", "").orEmpty(),
+                        teamAbbr = team.optCleanString("abbreviation", ""),
                         teamLogoUrl = teamLogo,
-                        teamColorHex = team.optString("color").takeIf { it.isNotBlank() },
-                        displayValue = item.optString("displayValue", item.optString("value", "")),
+                        teamColorHex = team.optCleanString("color").takeIf { it.isNotBlank() },
+                        displayValue = item.optCleanString("displayValue", item.optCleanString("value", "")),
                         headshotUrl = candidates.firstOrNull(),
                         headshotUrls = candidates,
-                        jerseyNumber = athlete.optString("jersey", "").takeIf { it.isNotBlank() }
+                        jerseyNumber = athlete.optCleanString("jersey", "").takeIf { it.isNotBlank() }
                     )
                 )
                 if (entries.size >= 5) break
@@ -437,8 +443,8 @@ object EspnExtrasParser {
             val item = ranks.optJSONObject(i) ?: continue
             val team = item.optJSONObject("team") ?: continue
             val logo = normalizeHttps(
-                team.optString("logo").ifBlank {
-                    team.optJSONArray("logos")?.optJSONObject(0)?.optString("href").orEmpty()
+                team.optCleanString("logo").ifBlank {
+                    team.optJSONArray("logos")?.optJSONObject(0)?.optCleanString("href").orEmpty()
                 }
             )
             val current = item.optInt("current", i + 1)
@@ -447,11 +453,11 @@ object EspnExtrasParser {
                 TeamRankingEntry(
                     rank = current,
                     previousRank = prev,
-                    teamId = team.optString("id", "$i"),
-                    teamName = team.optString("nickname", team.optString("location", team.optString("name", "Team"))),
-                    teamAbbr = team.optString("abbreviation", "TM"),
+                    teamId = team.optCleanString("id", "$i"),
+                    teamName = team.optCleanString("nickname", team.optCleanString("location", team.optCleanString("name", "Team"))),
+                    teamAbbr = team.optCleanString("abbreviation", "TM"),
                     logoUrl = logo,
-                    record = item.optString("recordSummary", ""),
+                    record = item.optCleanString("recordSummary", ""),
                     points = item.optInt("points", 0).let { if (it > 0) "$it pts" else "" }
                 )
             )
@@ -494,14 +500,14 @@ object EspnExtrasParser {
         teamColorHex: String?
     ): LineupPlayer? {
         if (athlete == null) return null
-        val name = athlete.optString("displayName", athlete.optString("fullName", athlete.optString("shortName", ""))).trim()
+        val name = athlete.optCleanString("displayName", athlete.optCleanString("fullName", athlete.optCleanString("shortName", ""))).trim()
         if (name.isBlank()) return null
         val candidates = buildHeadshotCandidates(athlete, league)
         return LineupPlayer(
             playerName = name,
-            shortName = athlete.optString("shortName", name),
-            jerseyNumber = athlete.optString("jersey", "").takeIf { it.isNotBlank() },
-            position = athlete.optJSONObject("position")?.optString("abbreviation", "").orEmpty(),
+            shortName = athlete.optCleanString("shortName", name),
+            jerseyNumber = athlete.optCleanString("jersey", "").takeIf { it.isNotBlank() },
+            position = athlete.optJSONObject("position")?.optCleanString("abbreviation", "").orEmpty(),
             isStarter = false,
             teamId = teamId,
             teamAbbr = teamAbbr,
@@ -524,15 +530,15 @@ object EspnExtrasParser {
         for (i in 0 until items.length()) {
             val inj = items.optJSONObject(i) ?: continue
             val athlete = inj.optJSONObject("athlete") ?: JSONObject()
-            val name = athlete.optString("displayName", athlete.optString("shortName", inj.optString("displayName", ""))).trim()
+            val name = athlete.optCleanString("displayName", athlete.optCleanString("shortName", inj.optCleanString("displayName", ""))).trim()
             if (name.isBlank()) continue
-            val status = inj.optString("status", inj.optJSONObject("type")?.optString("description", "").orEmpty())
-            val detail = inj.optString("shortComment", inj.optString("longComment", "")).trim()
+            val status = inj.optCleanString("status", inj.optJSONObject("type")?.optCleanString("description", "").orEmpty())
+            val detail = inj.optCleanString("shortComment", inj.optCleanString("longComment", "")).trim()
             val candidates = buildHeadshotCandidates(athlete, league)
             out.add(
                 InjuryEntry(
                     playerName = name,
-                    position = athlete.optJSONObject("position")?.optString("abbreviation", "").orEmpty(),
+                    position = athlete.optJSONObject("position")?.optCleanString("abbreviation", "").orEmpty(),
                     status = localizeInjuryStatus(status),
                     detail = detail,
                     teamId = teamId,
@@ -549,10 +555,10 @@ object EspnExtrasParser {
 
     fun parseWeatherSummary(root: JSONObject): String? {
         val weather = root.optJSONObject("gameInfo")?.optJSONObject("weather") ?: return null
-        val disp = weather.optString("displayValue", "").trim()
+        val disp = weather.optCleanString("displayValue", "").trim()
         val temp = weather.optInt("temperature", Int.MIN_VALUE)
         val highTemp = weather.optInt("highTemperature", Int.MIN_VALUE)
-        val cond = weather.optString("conditionId", "").trim()
+        val cond = weather.optCleanString("conditionId", "").trim()
         val parts = mutableListOf<String>()
         if (disp.isNotBlank()) parts.add(disp)
         if (temp != Int.MIN_VALUE && !disp.contains("°")) {
@@ -568,18 +574,18 @@ object EspnExtrasParser {
         val drives = root.optJSONObject("drives") ?: return null
         val current = drives.optJSONObject("current") ?: return null
         val teamObj = current.optJSONObject("team")
-        val teamAbbr = teamObj?.optString("abbreviation", "").orEmpty().ifBlank { return null }
-        val teamColor = teamObj?.optString("color")?.takeIf { it.isNotBlank() }
-        val desc = current.optString("description", "").trim()
+        val teamAbbr = teamObj?.optCleanString("abbreviation", "").orEmpty().ifBlank { return null }
+        val teamColor = teamObj?.optCleanString("color")?.takeIf { it.isNotBlank() }
+        val desc = current.optCleanString("description", "").trim()
         val playsCount = current.optInt("offensivePlays", current.optJSONArray("plays")?.length() ?: 0)
         val yards = current.optInt("yards", 0)
-        val timeElapsed = current.optJSONObject("timeElapsed")?.optString("displayValue", "").orEmpty()
+        val timeElapsed = current.optJSONObject("timeElapsed")?.optCleanString("displayValue", "").orEmpty()
 
         val situation = root.optJSONObject("situation")
             ?: root.optJSONObject("header")?.optJSONArray("competitions")?.optJSONObject(0)?.optJSONObject("situation")
-        val downDistanceText = situation?.optString("shortDownDistanceText")
+        val downDistanceText = situation?.optCleanString("shortDownDistanceText")
             ?.takeIf { it.isNotBlank() }
-            ?: situation?.optString("downDistanceText")?.takeIf { it.isNotBlank() }
+            ?: situation?.optCleanString("downDistanceText")?.takeIf { it.isNotBlank() }
 
         val yardLine = situation?.optInt("yardLine", -1) ?: -1
         val endYard = current.optJSONObject("end")?.optInt("yardLine", -1) ?: -1
@@ -612,24 +618,24 @@ object EspnExtrasParser {
             for (i in 0 until arr.length()) {
                 val wrapper = arr.optJSONObject(i) ?: continue
                 val team = wrapper.optJSONObject("team") ?: wrapper
-                val id = team.optString("id", "").trim()
+                val id = team.optCleanString("id", "").trim()
                 if (id.isEmpty() || !seenIds.add(id)) continue
-                val name = team.optString("displayName", "")
-                    .ifBlank { team.optString("name", "") }
+                val name = team.optCleanString("displayName", "")
+                    .ifBlank { team.optCleanString("name", "") }
                     .trim()
                 if (name.isEmpty()) continue
-                val shortName = team.optString("shortDisplayName", "")
-                    .ifBlank { team.optString("nickname", "") }
-                    .ifBlank { team.optString("name", "") }
+                val shortName = team.optCleanString("shortDisplayName", "")
+                    .ifBlank { team.optCleanString("nickname", "") }
+                    .ifBlank { team.optCleanString("name", "") }
                     .ifBlank { name }
                     .trim()
-                val abbr = team.optString("abbreviation", "")
+                val abbr = team.optCleanString("abbreviation", "")
                     .ifBlank { shortName.take(3).uppercase(Locale.US) }
                     .trim()
                 val logos = team.optJSONArray("logos")
-                val rawLogo = logos?.optJSONObject(0)?.optString("href")
-                    ?: team.optString("logo").takeIf { it.isNotBlank() }
-                val color = team.optString("color", "")
+                val rawLogo = logos?.optJSONObject(0)?.optCleanString("href")
+                    ?: team.optCleanString("logo").takeIf { it.isNotBlank() }
+                val color = team.optCleanString("color", "")
                     .takeIf { it.isNotBlank() && it != "null" }
                     ?.removePrefix("#")
                 out.add(
@@ -669,29 +675,29 @@ object EspnExtrasParser {
 
         for (i in 0 until items.length()) {
             val item = items.optJSONObject(i) ?: continue
-            val type = item.optString("type", "team").lowercase(Locale.US)
+            val type = item.optCleanString("type", "team").lowercase(Locale.US)
             if (type.isNotBlank() && type != "team") continue
 
-            val id = item.optString("id", "").trim()
+            val id = item.optCleanString("id", "").trim()
             if (id.isEmpty()) continue
 
-            val sportSlug = item.optString("sport", "")
-                .ifBlank { item.optString("defaultSportSlug", "") }
+            val sportSlug = item.optCleanString("sport", "")
+                .ifBlank { item.optCleanString("defaultSportSlug", "") }
                 .trim()
-            var leagueSlug = item.optString("league", "")
-                .ifBlank { item.optString("defaultLeagueSlug", "") }
+            var leagueSlug = item.optCleanString("league", "")
+                .ifBlank { item.optCleanString("defaultLeagueSlug", "") }
                 .trim()
             if (leagueSlug.isBlank()) {
                 val links = item.optJSONArray("links")
                 if (links != null) {
                     for (j in 0 until links.length()) {
-                        val href = links.optJSONObject(j)?.optString("href").orEmpty()
-                        val matchLeague = Regex("/league/([a-zA-Z0-9._-]+)").find(href)?.groupValues?.getOrNull(1)
+                        val href = links.optJSONObject(j)?.optCleanString("href").orEmpty()
+                        val matchLeague = leagueLinkRegex.find(href)?.groupValues?.getOrNull(1)
                         if (!matchLeague.isNullOrBlank()) {
                             leagueSlug = matchLeague
                             break
                         }
-                        val matchSeg = Regex("espn\\.com/([a-zA-Z0-9._-]+)/team/").find(href)?.groupValues?.getOrNull(1)
+                        val matchSeg = teamLinkRegex.find(href)?.groupValues?.getOrNull(1)
                         if (!matchSeg.isNullOrBlank() && matchSeg != "soccer") {
                             leagueSlug = matchSeg
                             break
@@ -704,24 +710,24 @@ object EspnExtrasParser {
             val key = "${league.id}_$id"
             if (!seenKeys.add(key)) continue
 
-            val name = item.optString("displayName", "")
-                .ifBlank { item.optString("name", "") }
+            val name = item.optCleanString("displayName", "")
+                .ifBlank { item.optCleanString("name", "") }
                 .trim()
             if (name.isEmpty()) continue
 
-            val shortName = item.optString("shortDisplayName", "")
-                .ifBlank { item.optString("name", "") }
+            val shortName = item.optCleanString("shortDisplayName", "")
+                .ifBlank { item.optCleanString("name", "") }
                 .ifBlank { name }
                 .trim()
-            val abbr = item.optString("abbreviation", "")
+            val abbr = item.optCleanString("abbreviation", "")
                 .ifBlank { shortName.take(3).uppercase(Locale.US) }
                 .trim()
 
             val logos = item.optJSONArray("logos")
-            val rawLogo = logos?.optJSONObject(0)?.optString("href")
-                ?: item.optString("logo").takeIf { it.isNotBlank() }
-                ?: item.optJSONArray("images")?.optJSONObject(0)?.optString("url")
-            val color = item.optString("color", "")
+            val rawLogo = logos?.optJSONObject(0)?.optCleanString("href")
+                ?: item.optCleanString("logo").takeIf { it.isNotBlank() }
+                ?: item.optJSONArray("images")?.optJSONObject(0)?.optCleanString("url")
+            val color = item.optCleanString("color", "")
                 .takeIf { it.isNotBlank() && it != "null" }
                 ?.removePrefix("#")
 

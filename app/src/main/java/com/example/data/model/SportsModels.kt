@@ -1,6 +1,7 @@
 package com.example.data.model
 
 import androidx.compose.runtime.Immutable
+import java.util.Locale
 
 enum class SportCategory(val label: String) {
     ALL("全部"),
@@ -15,7 +16,8 @@ enum class SportCategory(val label: String) {
     RACING("賽車"),
     VOLLEYBALL("排球"),
     RUGBY("橄欖球"),
-    AQUATICS("水上・游泳")
+    AQUATICS("水上・游泳"),
+    CRICKET("板球")
 }
 
 enum class SportLeague(
@@ -88,7 +90,73 @@ enum class SportLeague(
     LIGAF("ligaf", "西班牙女足聯賽", "Liga F", "soccer", "esp.w.1", category = SportCategory.SOCCER, isSoccer = true),
     PREMIERE_LIGUE("premiere_ligue", "法國女足聯賽", "法女足", "soccer", "fra.w.1", category = SportCategory.SOCCER, isSoccer = true),
     UWCL("uwcl", "歐洲女子冠軍聯賽", "女足歐冠", "soccer", "uefa.wchampions", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
-    BELLATOR("bellator", "Bellator 格鬥", "Bellator", "mma", "bellator", category = SportCategory.MMA, isIndividual = true, supportsStandings = false);
+    BELLATOR("bellator", "Bellator 格鬥", "Bellator", "mma", "bellator", category = SportCategory.MMA, isIndividual = true, supportsStandings = false),
+    SUPER_LIG("superlig", "土超足球", "土超", "soccer", "tur.1", category = SportCategory.SOCCER, isSoccer = true),
+    SCOTTISH_PREM("scottish", "蘇超足球", "蘇超", "soccer", "sco.1", category = SportCategory.SOCCER, isSoccer = true),
+    BELGIAN_PRO("belgian", "比甲足球", "比甲", "soccer", "bel.1", category = SportCategory.SOCCER, isSoccer = true),
+    SWISS_SUPER("swiss", "瑞士超聯", "瑞超", "soccer", "sui.1", category = SportCategory.SOCCER, isSoccer = true),
+    AUSTRIAN_BUND("austrian", "奧甲足球", "奧甲", "soccer", "aut.1", category = SportCategory.SOCCER, isSoccer = true),
+    GREEK_SUPER("greek", "希超足球", "希超", "soccer", "gre.1", category = SportCategory.SOCCER, isSoccer = true),
+    CZECH_LIGA("czech", "捷甲足球", "捷甲", "soccer", "cze.1", category = SportCategory.SOCCER, isSoccer = true),
+    DANISH_SUPER("danish", "丹超足球", "丹超", "soccer", "den.1", category = SportCategory.SOCCER, isSoccer = true),
+    NORWEGIAN("norwegian", "挪超足球", "挪超", "soccer", "nor.1", category = SportCategory.SOCCER, isSoccer = true),
+    SWEDISH("swedish", "瑞典超聯", "瑞典超", "soccer", "swe.1", category = SportCategory.SOCCER, isSoccer = true),
+    FINNISH("finnish", "芬超足球", "芬超", "soccer", "fin.1", category = SportCategory.SOCCER, isSoccer = true),
+    IRISH_PREM("irish", "愛爾蘭超聯", "愛超", "soccer", "irl.1", category = SportCategory.SOCCER, isSoccer = true),
+    CHILEAN("chilean", "智利甲組", "智甲", "soccer", "chi.1", category = SportCategory.SOCCER, isSoccer = true),
+    COLOMBIAN("colombian", "哥倫比亞甲組", "哥甲", "soccer", "col.1", category = SportCategory.SOCCER, isSoccer = true),
+    PERUVIAN("peruvian", "秘魯甲組", "秘甲", "soccer", "per.1", category = SportCategory.SOCCER, isSoccer = true),
+    URUGUAYAN("uruguayan", "烏拉圭甲組", "烏甲", "soccer", "uru.1", category = SportCategory.SOCCER, isSoccer = true),
+    PARAGUAYAN("paraguayan", "巴拉圭甲組", "巴拉甲", "soccer", "par.1", category = SportCategory.SOCCER, isSoccer = true),
+    ECUADORIAN("ecuadorian", "厄瓜多甲組", "厄甲", "soccer", "ecu.1", category = SportCategory.SOCCER, isSoccer = true),
+    VENEZUELAN("venezuelan", "委內瑞拉甲組", "委甲", "soccer", "ven.1", category = SportCategory.SOCCER, isSoccer = true),
+    BOLIVIAN("bolivian", "玻利維亞甲組", "玻甲", "soccer", "bol.1", category = SportCategory.SOCCER, isSoccer = true),
+    COSTA_RICAN("costarican", "哥斯大黎加甲組", "哥大甲", "soccer", "crc.1", category = SportCategory.SOCCER, isSoccer = true),
+    INDIAN_SL("indiansl", "印度超聯", "印超", "soccer", "ind.1", category = SportCategory.SOCCER, isSoccer = true),
+    THAI_L1("thai", "泰甲足球", "泰甲", "soccer", "tha.1", category = SportCategory.SOCCER, isSoccer = true),
+    INDONESIAN("indonesian", "印尼超聯", "印尼超", "soccer", "idn.1", category = SportCategory.SOCCER, isSoccer = true),
+    MALAYSIAN("malaysian", "馬來西亞超聯", "馬超", "soccer", "mys.1", category = SportCategory.SOCCER, isSoccer = true),
+    CHINESE_SL("chinesesl", "中超足球", "中超", "soccer", "chn.1", category = SportCategory.SOCCER, isSoccer = true),
+    SOUTH_AFRICAN("southafrican", "南非超聯", "南非超", "soccer", "rsa.1", category = SportCategory.SOCCER, isSoccer = true),
+    LEAGUE_ONE("leagueone", "英甲足球", "英甲", "soccer", "eng.3", category = SportCategory.SOCCER, isSoccer = true),
+    LEAGUE_TWO("leaguetwo", "英乙足球", "英乙", "soccer", "eng.4", category = SportCategory.SOCCER, isSoccer = true),
+    LALIGA2("laliga2", "西乙足球", "西乙", "soccer", "esp.2", category = SportCategory.SOCCER, isSoccer = true),
+    BUNDESLIGA2("bundesliga2", "德乙足球", "德乙", "soccer", "ger.2", category = SportCategory.SOCCER, isSoccer = true),
+    SERIEB("serieb", "義乙足球", "義乙", "soccer", "ita.2", category = SportCategory.SOCCER, isSoccer = true),
+    LIGUE2("ligue2", "法乙足球", "法乙", "soccer", "fra.2", category = SportCategory.SOCCER, isSoccer = true),
+    EERSTE("eerste", "荷乙足球", "荷乙", "soccer", "ned.2", category = SportCategory.SOCCER, isSoccer = true),
+    LEAGUE_CUP("leaguecup", "英格蘭聯賽盃", "聯賽盃", "soccer", "eng.league_cup", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    COPA_DEL_REY("copadelrey", "西班牙國王盃", "國王盃", "soccer", "esp.copa_del_rey", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    DFB_POKAL("dfbpokal", "德國盃", "德國盃", "soccer", "ger.dfb_pokal", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    COPPA_ITALIA("coppaitalia", "義大利盃", "義大利盃", "soccer", "ita.coppa_italia", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    COUPE_FRANCE("coupefrance", "法國盃", "法國盃", "soccer", "fra.coupe_de_france", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    NATIONS_LEAGUE("nations", "歐洲國家聯賽", "歐國聯", "soccer", "uefa.nations", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    SUDAMERICANA("sudamericana", "南美盃", "南美盃", "soccer", "conmebol.sudamericana", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    CONCACAF_CC("concacafcc", "中北美冠軍盃", "中北美冠", "soccer", "concacaf.champions", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    AFC_CL("afccl", "亞冠精英聯賽", "亞冠", "soccer", "afc.champions", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    CAF_CL("cafcl", "非洲冠軍聯賽", "非冠", "soccer", "caf.champions", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    CLUB_WORLD_CUP("clubwc", "世俱盃", "世俱盃", "soccer", "fifa.cwc", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    UEFA_SUPER_CUP("uefasupercup", "歐洲超級盃", "歐超盃", "soccer", "uefa.super_cup", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    BRASILEIRAO_B("brasileiraob", "巴乙足球", "巴乙", "soccer", "bra.2", category = SportCategory.SOCCER, isSoccer = true),
+    ARGENTINA_B("argentinab", "阿乙足球", "阿乙", "soccer", "arg.2", category = SportCategory.SOCCER, isSoccer = true),
+    LIGA_EXPANSION("ligaexpansion", "墨西哥擴展聯賽", "墨擴", "soccer", "mex.2", category = SportCategory.SOCCER, isSoccer = true),
+    USL("usl", "USL 冠軍聯賽", "USL", "soccer", "usa.usl.1", category = SportCategory.SOCCER, isSoccer = true),
+    DUTCH_WOMEN("dutchwomen", "荷蘭女足聯賽", "荷女足", "soccer", "ned.w.1", category = SportCategory.SOCCER, isSoccer = true),
+    ALEAGUE_WOMEN("aleaguewomen", "澳職女足", "澳女足", "soccer", "aus.w.1", category = SportCategory.SOCCER, isSoccer = true),
+    EUROLEAGUE("euroleague", "歐洲籃球聯賽", "歐籃", "basketball", "euroleague", category = SportCategory.BASKETBALL, supportsStandings = false),
+    CFL("cfl", "CFL 加拿大美足", "CFL", "football", "cfl", category = SportCategory.FOOTBALL),
+    UFL("ufl", "UFL 美足", "UFL", "football", "ufl", category = SportCategory.FOOTBALL, supportsStandings = false),
+    XFL("xfl", "XFL 美足", "XFL", "football", "xfl", category = SportCategory.FOOTBALL, supportsStandings = false),
+    CARIBBEAN_SERIES("caribbean", "加勒比大賽棒球", "加勒比", "baseball", "caribbean-series", category = SportCategory.BASEBALL, supportsStandings = false),
+    DOMINICAN_WINTER("dominican", "多明尼加冬季聯盟", "多冬聯", "baseball", "dominican-winter-league", category = SportCategory.BASEBALL, supportsStandings = false),
+    SUPER_RUGBY("superrugby", "超級橄欖球", "超橄", "rugby", "242041", category = SportCategory.RUGBY, supportsStandings = false),
+    PREMIERSHIP_RUGBY("premrugby", "英格蘭橄欖球超聯", "英橄超", "rugby", "267979", category = SportCategory.RUGBY, supportsStandings = false),
+    URC("urc", "聯合橄欖球錦標賽", "URC", "rugby", "270557", category = SportCategory.RUGBY, supportsStandings = false),
+    WOMENS_RUGBY_WC("wrwc", "女子橄欖球世界盃", "女橄世界盃", "rugby", "289237", category = SportCategory.RUGBY, supportsStandings = false),
+    IPL("ipl", "IPL 板球", "IPL", "cricket", "8048", category = SportCategory.CRICKET, supportsStandings = false),
+    BIG_BASH("bigbash", "Big Bash 板球", "BBL", "cricket", "8044", category = SportCategory.CRICKET, supportsStandings = false),
+    NASCAR_TRUCK("nascartruck", "NASCAR 皮卡系列", "NASCAR皮卡", "racing", "nascar-truck", category = SportCategory.RACING, isIndividual = true, supportsStandings = false),
+    CHAMPIONS_TOUR("championstour", "PGA 冠軍巡迴賽", "冠軍巡迴", "golf", "champions-tour", category = SportCategory.GOLF, isIndividual = true, supportsStandings = false);
 
     companion object {
         val activeLeagues: List<SportLeague> = entries.filter { it != ALL }
@@ -103,22 +171,27 @@ enum class SportLeague(
         val directoryLeagues: List<SportLeague> =
             (preferredDirectoryOrder + scoreboardLeagues.filter { !it.isIndividual && it.sportPath.isNotBlank() && it.leaguePath.isNotBlank() })
                 .distinct()
-        fun fromId(id: String): SportLeague = entries.firstOrNull { it.id == id } ?: NBA
+        private val byId: Map<String, SportLeague> = entries.associateBy { it.id }
+        private val pathLeagues: List<SportLeague> =
+            entries.filter { it != ALL && it.supportsScoreboard && !it.isIndividual }
+        private val bySportAndLeague: Map<String, SportLeague> = buildMap {
+            for (league in pathLeagues) {
+                putIfAbsent(
+                    "${league.sportPath.lowercase(Locale.ROOT)}/${league.leaguePath.lowercase(Locale.ROOT)}",
+                    league
+                )
+            }
+        }
+        private val byLeaguePath: Map<String, SportLeague> = buildMap {
+            for (league in pathLeagues) putIfAbsent(league.leaguePath.lowercase(Locale.ROOT), league)
+        }
+        fun fromId(id: String): SportLeague = byId[id] ?: NBA
         fun fromPath(sport: String?, league: String?): SportLeague? {
-            val s = sport?.trim()?.lowercase().orEmpty()
-            val l = league?.trim()?.lowercase().orEmpty()
+            val s = sport?.trim()?.lowercase(Locale.ROOT).orEmpty()
+            val l = league?.trim()?.lowercase(Locale.ROOT).orEmpty()
             if (l.isBlank()) return null
-            if (s.isNotBlank()) {
-                entries.firstOrNull {
-                    it != ALL && it.supportsScoreboard && !it.isIndividual &&
-                        it.sportPath.equals(s, ignoreCase = true) &&
-                        it.leaguePath.equals(l, ignoreCase = true)
-                }?.let { return it }
-            }
-            return entries.firstOrNull {
-                it != ALL && it.supportsScoreboard && !it.isIndividual &&
-                    it.leaguePath.equals(l, ignoreCase = true)
-            }
+            if (s.isNotBlank()) bySportAndLeague["$s/$l"]?.let { return it }
+            return byLeaguePath[l]
         }
     }
 }
@@ -448,7 +521,14 @@ data class StandingRow(
     val draws: String,
     val pointsOrPct: String,
     val streak: String,
-    val note: String?
+    val note: String?,
+    // Extra ESPN standings stats, shown as a secondary line when present.
+    val goalDiff: String? = null,
+    val goalsFor: String? = null,
+    val goalsAgainst: String? = null,
+    val gamesBehind: String? = null,
+    val homeRecord: String? = null,
+    val roadRecord: String? = null
 )
 
 @Immutable
@@ -552,7 +632,7 @@ data class TeamDirectoryEntry(
     val logoUrl: String?,
     val colorHex: String?
 ) {
-    val teamKey: String get() = "${league.id}_$teamId"
+    val teamKey: String = "${league.id}_$teamId"
 }
 
 @Immutable

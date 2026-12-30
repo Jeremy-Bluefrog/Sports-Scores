@@ -4,9 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -16,7 +14,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -37,9 +35,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.EmojiEvents
-import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.History
@@ -83,6 +78,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -95,7 +93,6 @@ import com.example.data.model.MatchItem
 import com.example.data.model.MatchPredictorInfo
 import com.example.data.model.MatchStatus
 import com.example.data.model.ShotCoordinate
-import com.example.data.model.UserMatchPick
 import com.example.ui.components.PlayerAvatar
 import com.example.ui.components.contrastOnAccent
 import com.example.ui.components.readableTeamAccent
@@ -137,7 +134,7 @@ fun PredictorAndOddsCard(
     )
 
     Surface(
-        shape = RoundedCornerShape(26.dp),
+        shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = modifier.fillMaxWidth()
     ) {
@@ -186,7 +183,7 @@ fun PredictorAndOddsCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2,
                             overflow = TextOverflow.Visible,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                         )
                     }
                 }
@@ -225,9 +222,9 @@ fun PredictorAndOddsCard(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(10.dp)
+                            .height(12.dp)
                             .clip(CircleShape),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Box(
                             modifier = Modifier
@@ -278,12 +275,12 @@ private fun OddsPill(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f),
         modifier = modifier
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
@@ -321,7 +318,7 @@ fun LiveDriveTrackerCard(
         label = "drive_yard_pct"
     )
     Surface(
-        shape = RoundedCornerShape(26.dp),
+        shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = modifier
             .fillMaxWidth()
@@ -329,7 +326,7 @@ fun LiveDriveTrackerCard(
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -365,7 +362,7 @@ fun LiveDriveTrackerCard(
                             style = ClockMonoStyle,
                             fontWeight = FontWeight.Bold,
                             color = accent,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
                 }
@@ -376,7 +373,7 @@ fun LiveDriveTrackerCard(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(14.dp)
+                        .height(12.dp)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                 ) {
@@ -458,7 +455,7 @@ fun InteractiveWinProbCard(
     val revealProgress = remember(winProbHome.size) { Animatable(0f) }
     LaunchedEffect(winProbHome.size) {
         revealProgress.snapTo(0f)
-        revealProgress.animateTo(1f, tween(durationMillis = 720, easing = FastOutSlowInEasing))
+        revealProgress.animateTo(1f, motion.defaultSpatialSpec())
     }
     val dotScale by animateFloatAsState(
         targetValue = if (scrubbedIndex >= 0) 1.38f else 1f,
@@ -469,13 +466,13 @@ fun InteractiveWinProbCard(
     val outlineColor = MaterialTheme.colorScheme.outlineVariant
 
     Surface(
-        shape = RoundedCornerShape(26.dp),
+        shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -490,7 +487,7 @@ fun InteractiveWinProbCard(
                         imageVector = Icons.Rounded.TouchApp,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(15.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                     Text(
                         text = extra.winProbTrendTitle,
@@ -510,7 +507,7 @@ fun InteractiveWinProbCard(
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                     )
                 }
             }
@@ -550,8 +547,12 @@ fun InteractiveWinProbCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(104.dp)
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .semantics {
+                        contentDescription = extra.winProbTrendTitle
+                        stateDescription = "$awayAbbr $awayPct%, $homeAbbr $homePct%"
+                    }
                     .pointerInput(winProbHome) {
                         detectTapGestures { offset ->
                             val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
@@ -572,7 +573,7 @@ fun InteractiveWinProbCard(
                 Canvas(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 10.dp, vertical = 12.dp)
+                        .padding(horizontal = 12.dp, vertical = 12.dp)
                 ) {
                     val w = size.width
                     val h = size.height
@@ -582,8 +583,8 @@ fun InteractiveWinProbCard(
                         color = outlineColor.copy(alpha = 0.5f),
                         start = Offset(0f, midY),
                         end = Offset(w, midY),
-                        strokeWidth = 1.5f,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f))
+                        strokeWidth = 1.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))
                     )
 
                     val stepX = w / (winProbHome.size - 1).coerceAtLeast(1)
@@ -614,7 +615,7 @@ fun InteractiveWinProbCard(
                         drawPath(
                             path = linePath,
                             color = homeColor,
-                            style = Stroke(width = 4.5f, cap = StrokeCap.Round)
+                            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
                         )
                     }
 
@@ -627,11 +628,11 @@ fun InteractiveWinProbCard(
                             color = dotColor.copy(alpha = 0.55f),
                             start = Offset(ax, 0f),
                             end = Offset(ax, h),
-                            strokeWidth = 2f
+                            strokeWidth = 1.dp.toPx()
                         )
-                        drawCircle(color = dotColor.copy(alpha = 0.24f), radius = 12f * dotScale, center = Offset(ax, ay))
-                        drawCircle(color = Color.White, radius = 9f * dotScale, center = Offset(ax, ay))
-                        drawCircle(color = dotColor, radius = 6f * dotScale, center = Offset(ax, ay))
+                        drawCircle(color = dotColor.copy(alpha = 0.24f), radius = 6.dp.toPx() * dotScale, center = Offset(ax, ay))
+                        drawCircle(color = Color.White, radius = 4.5f.dp.toPx() * dotScale, center = Offset(ax, ay))
+                        drawCircle(color = dotColor, radius = 3.dp.toPx() * dotScale, center = Offset(ax, ay))
                     }
                 }
             }
@@ -656,18 +657,19 @@ fun HeadToHeadCard(
     var expanded by remember { mutableStateOf(false) }
 
     Surface(
-        shape = RoundedCornerShape(26.dp),
+        shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Surface(
                 onClick = { expanded = !expanded },
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(12.dp),
                 color = Color.Transparent,
                 modifier = Modifier
                     .fillMaxWidth()
                     .minimumInteractiveComponentSize()
+                    .semantics { stateDescription = if (expanded) "expanded" else "collapsed" }
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -723,7 +725,7 @@ fun HeadToHeadCard(
                 enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
                 exit = shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     games.forEachIndexed { idx, g ->
                         val winColor = when (g.winnerAbbr) {
                             awayAbbr -> awayColor
@@ -738,7 +740,7 @@ fun HeadToHeadCard(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
@@ -748,7 +750,7 @@ fun HeadToHeadCard(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 2,
                                     overflow = TextOverflow.Visible,
-                                    modifier = Modifier.width(68.dp)
+                                    modifier = Modifier.width(72.dp)
                                 )
                                 Text(
                                     text = "${g.awayAbbr} ${g.awayScore} : ${g.homeScore} ${g.homeAbbr}",
@@ -765,7 +767,7 @@ fun HeadToHeadCard(
                                 if (!g.winnerAbbr.isNullOrBlank()) {
                                     Surface(
                                         shape = CircleShape,
-                                        color = winColor.copy(alpha = 0.18f)
+                                        color = winColor.copy(alpha = 0.16f)
                                     ) {
                                         Text(
                                             text = String.format(locale, extra.winnerBadgeFormat, g.winnerAbbr),
@@ -777,7 +779,7 @@ fun HeadToHeadCard(
                                         )
                                     }
                                 } else {
-                                    Spacer(modifier = Modifier.width(52.dp))
+                                    Spacer(modifier = Modifier.width(56.dp))
                                 }
                             }
                         }
@@ -803,13 +805,13 @@ fun InjuriesSectionCard(
     val grouped = remember(injuries, extra.otherGroup) { injuries.groupBy { it.teamAbbr.ifBlank { extra.otherGroup } } }
 
     Surface(
-        shape = RoundedCornerShape(26.dp),
+        shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -834,7 +836,7 @@ fun InjuriesSectionCard(
                     homeAbbr -> homeColor
                     else -> MaterialTheme.colorScheme.primary
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = abbr,
                         style = MaterialTheme.typography.labelMedium,
@@ -854,16 +856,16 @@ fun InjuriesSectionCard(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 PlayerAvatar(
                                     playerName = entry.playerName,
                                     headshotUrl = entry.headshotUrl,
                                     headshotUrls = entry.headshotUrls,
                                     teamColorHex = entry.teamColorHex,
-                                    size = 38.dp
+                                    size = 40.dp
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
@@ -892,7 +894,7 @@ fun InjuriesSectionCard(
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = if (isOut) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onTertiaryContainer,
-                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                     )
                                 }
                             }
@@ -927,13 +929,13 @@ fun LineupsSectionCard(
     val interactions = remember { List(2) { MutableInteractionSource() } }
 
     Surface(
-        shape = RoundedCornerShape(26.dp),
+        shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -978,7 +980,7 @@ fun LineupsSectionCard(
                                     .weight(1f)
                                     .animateWidth(interactions[idx])
                             ) {
-                                Text(abbr, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                Text(abbr, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                             }
                         },
                         menuContent = { menu ->
@@ -1008,7 +1010,7 @@ fun LineupsSectionCard(
                 val shownAccent = if (sideIdx == 0) awayColor else homeColor
                 val shownStarters = remember(shownPlayers) { shownPlayers.filter { it.isStarter } }
                 val shownBench = remember(shownPlayers) { shownPlayers.filter { !it.isStarter } }
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (shownPlayers.isEmpty()) {
                         Text(
                             text = extra.noTeamLineupYet,
@@ -1025,7 +1027,7 @@ fun LineupsSectionCard(
                                 color = shownAccent,
                                 modifier = Modifier.padding(start = 4.dp)
                             )
-                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 shownStarters.forEachIndexed { idx, p ->
                                     LineupPlayerRow(p, shownAccent, segmentedListItemShape(idx, shownStarters.size))
                                 }
@@ -1039,7 +1041,7 @@ fun LineupsSectionCard(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(start = 4.dp, top = 4.dp)
                             )
-                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 shownBench.forEachIndexed { idx, p ->
                                     LineupPlayerRow(p, shownAccent, segmentedListItemShape(idx, shownBench.size))
                                 }
@@ -1066,9 +1068,9 @@ private fun LineupPlayerRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 9.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             PlayerAvatar(
                 playerName = player.playerName,
@@ -1082,7 +1084,7 @@ private fun LineupPlayerRow(
                 Text(
                     text = player.playerName,
                     style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = if (player.isStarter) FontWeight.Bold else FontWeight.Medium,
+                    fontWeight = if (player.isStarter) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = 2,
                     overflow = TextOverflow.Visible
                 )
@@ -1122,10 +1124,11 @@ fun ShotChartCanvasCard(
     if (shots.isEmpty()) return
     val extra = extraStrings
     var teamFilter by remember { mutableIntStateOf(0) } // 0=all, 1=away, 2=home
+    val motion = MaterialTheme.motionScheme
     val shotReveal = remember { Animatable(0f) }
     LaunchedEffect(teamFilter, shots.size) {
         shotReveal.snapTo(0f)
-        shotReveal.animateTo(1f, tween(durationMillis = 480, easing = FastOutSlowInEasing))
+        shotReveal.animateTo(1f, motion.defaultSpatialSpec())
     }
     val filtered = remember(shots, teamFilter) {
         when (teamFilter) {
@@ -1140,13 +1143,13 @@ fun ShotChartCanvasCard(
     val courtBg = MaterialTheme.colorScheme.surfaceContainerLow
 
     Surface(
-        shape = RoundedCornerShape(26.dp),
+        shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1175,7 +1178,7 @@ fun ShotChartCanvasCard(
                         style = ClockMonoStyle,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
             }
@@ -1185,7 +1188,7 @@ fun ShotChartCanvasCard(
                 options.forEachIndexed { idx, (label, accent) ->
                     val active = teamFilter == idx
                     val chipBg by animateColorAsState(
-                        targetValue = if (active) accent else accent.copy(alpha = 0.14f),
+                        targetValue = if (active) accent else accent.copy(alpha = 0.16f),
                         animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                         label = "shot_chip_bg"
                     )
@@ -1198,7 +1201,7 @@ fun ShotChartCanvasCard(
                         modifier = Modifier
                             .height(48.dp)
                             .clip(CircleShape)
-                            .clickable(role = Role.Tab) { teamFilter = idx },
+                            .selectable(selected = active, role = Role.RadioButton) { teamFilter = idx },
                         contentAlignment = Alignment.Center
                     ) {
                         Surface(
@@ -1208,12 +1211,12 @@ fun ShotChartCanvasCard(
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(horizontal = 14.dp)
+                                modifier = Modifier.padding(horizontal = 16.dp)
                             ) {
                                 Text(
                                     text = label,
                                     style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.SemiBold,
                                     color = chipFg
                                 )
                             }
@@ -1226,8 +1229,11 @@ fun ShotChartCanvasCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(50f / 47f)
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .background(courtBg)
+                    .semantics {
+                        contentDescription = "$madeCount/${'$'}{filtered.size} $fgPct"
+                    }
             ) {
                 val sx = size.width / 50f
                 val sy = size.height / 47f
@@ -1306,19 +1312,19 @@ fun ShotChartCanvasCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface))
-                Spacer(modifier = Modifier.width(5.dp))
+                Spacer(modifier = Modifier.width(4.dp))
                 Text(extra.shotMadeLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(modifier = Modifier.width(16.dp))
-                Canvas(modifier = Modifier.size(9.dp)) {
+                Spacer(modifier = Modifier.width(12.dp))
+                Canvas(modifier = Modifier.size(8.dp)) {
                     drawCircle(color = Color.Gray, style = Stroke(width = 2.dp.toPx()))
                 }
-                Spacer(modifier = Modifier.width(5.dp))
+                Spacer(modifier = Modifier.width(4.dp))
                 Text(extra.shotMissedLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(modifier = Modifier.width(16.dp))
+                Spacer(modifier = Modifier.width(12.dp))
                 Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(awayColor))
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(awayAbbr, style = MaterialTheme.typography.labelSmall, color = awayColor, fontWeight = FontWeight.Bold)
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(12.dp))
                 Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(homeColor))
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(homeAbbr, style = MaterialTheme.typography.labelSmall, color = homeColor, fontWeight = FontWeight.Bold)

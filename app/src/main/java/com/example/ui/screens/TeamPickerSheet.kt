@@ -12,7 +12,10 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -60,7 +63,6 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
@@ -255,7 +257,7 @@ fun TeamPickerSheet(
     ModalBottomSheet(
         onDismissRequest = handleDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.testTag("team_picker_sheet")
     ) {
@@ -269,7 +271,7 @@ fun TeamPickerSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 20.dp, end = 16.dp, top = 2.dp, bottom = 10.dp),
+                    .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -278,7 +280,8 @@ fun TeamPickerSheet(
                         text = extra.teamPickerTitle,
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.semantics { heading() }
                     )
                     Text(
                         text = extra.teamPickerSubtitle,
@@ -292,7 +295,7 @@ fun TeamPickerSheet(
                         handleDismiss()
                     },
                     shapes = ButtonDefaults.shapes(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .testTag("team_picker_done_button")
@@ -301,7 +304,7 @@ fun TeamPickerSheet(
                         Icon(
                             imageVector = Icons.Rounded.Check,
                             contentDescription = null,
-                            modifier = Modifier.size(17.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                     }
@@ -320,8 +323,8 @@ fun TeamPickerSheet(
                     placeholder = {
                         Text(
                             text = extra.teamSearchGlobalPlaceholder,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            maxLines = 2,
+                            overflow = TextOverflow.Visible
                         )
                     },
                     singleLine = true,
@@ -346,7 +349,7 @@ fun TeamPickerSheet(
                             }
                         }
                     },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(
                         onSearch = {
                             focusManager.clearFocus()
@@ -371,14 +374,16 @@ fun TeamPickerSheet(
                     enter = expandVertically(motion.fastSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
                     exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec())
                 ) {
-                    LinearProgressIndicator(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 6.dp)
-                            .height(3.dp)
-                            .clip(CircleShape)
-                            .testTag("team_search_progress")
-                    )
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        ContainedLoadingIndicator(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .testTag("team_search_progress")
+                        )
+                    }
                 }
             }
 
@@ -392,15 +397,15 @@ fun TeamPickerSheet(
                     Text(
                         text = String.format(locale, extra.teamPickerSelectedSectionFormat, favoriteTeams.size),
                         style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                     )
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(favoriteTeams, key = { it.teamKey }) { fav ->
+                        items(favoriteTeams.distinctBy { it.teamKey }, key = { it.teamKey }, contentType = { "favorite_team_chip" }) { fav ->
                             val teamAccent = readableTeamAccent(fav.colorHex, MaterialTheme.colorScheme.primary)
                             val teamModel = remember(fav) {
                                 TeamInfo(
@@ -436,17 +441,18 @@ fun TeamPickerSheet(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     modifier = Modifier
                                         .drawBehind {
-                                            drawRect(teamAccent.copy(alpha = 0.14f))
+                                            drawRect(teamAccent.copy(alpha = 0.16f))
                                         }
-                                        .padding(start = 8.dp, end = 10.dp, top = 6.dp, bottom = 6.dp)
+                                        .padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 6.dp)
                                 ) {
                                     TeamLogoBadge(team = teamModel, size = 24.dp)
                                     Text(
                                         text = fav.abbreviation.ifBlank { fav.name },
                                         style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Visible
                                     )
                                     Icon(
                                         imageVector = Icons.Rounded.Close,
@@ -470,7 +476,7 @@ fun TeamPickerSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp),
+                        .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -481,7 +487,7 @@ fun TeamPickerSheet(
                             String.format(locale, extra.teamSearchResultsHeaderFormat, searchResults.size)
                         },
                         style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     val translated = pickerState.translatedQuery
@@ -493,20 +499,21 @@ fun TeamPickerSheet(
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Translate,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                    modifier = Modifier.size(13.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
                                 Text(
                                     text = String.format(locale, extra.teamSearchTranslatedBadgeFormat, translated),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                    maxLines = 1
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Visible
                                 )
                             }
                         }
@@ -516,7 +523,7 @@ fun TeamPickerSheet(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            val displayedTeams = if (isSearchMode) searchResults else allKnownTeams
+            val displayedTeams = (if (isSearchMode) searchResults else allKnownTeams).distinctBy { it.teamKey }
             val showLoading = if (isSearchMode) pickerState.isSearching && displayedTeams.isEmpty()
                 else pickerState.isLoading && displayedTeams.isEmpty()
             val showError = if (isSearchMode) pickerState.searchError != null && displayedTeams.isEmpty()
@@ -554,16 +561,16 @@ fun TeamPickerSheet(
                             imageVector = Icons.Rounded.WifiOff,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(38.dp)
+                            modifier = Modifier.size(28.dp)
                         )
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = if (isSearchMode) extra.teamSearchError else extra.teamPickerLoadError,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
                         )
-                        Spacer(modifier = Modifier.height(14.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
                         FilledTonalButton(
                             onClick = {
                                 if (isSearchMode) onSearchQueryChange(trimmedQuery, true)
@@ -571,7 +578,7 @@ fun TeamPickerSheet(
                             },
                             modifier = Modifier.heightIn(min = 48.dp)
                         ) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(20.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(extra.reloadAction)
                         }
@@ -591,9 +598,9 @@ fun TeamPickerSheet(
                             imageVector = Icons.Rounded.SearchOff,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(40.dp)
+                            modifier = Modifier.size(28.dp)
                         )
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = String.format(locale, extra.teamPickerEmptySearchFormat, trimmedQuery),
                             style = MaterialTheme.typography.titleSmall,
@@ -618,11 +625,12 @@ fun TeamPickerSheet(
                             .fillMaxWidth()
                             .weight(1f),
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 24.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         itemsIndexed(
                             items = displayedTeams,
-                            key = { _, team -> team.teamKey }
+                            key = { _, team -> team.teamKey },
+                            contentType = { _, _ -> "team_picker_row" }
                         ) { index, entry ->
                             val isSelected = entry.teamKey in favKeys
                             TeamPickerRow(
@@ -682,7 +690,7 @@ private fun TeamPickerRow(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.98f else 1f,
+        targetValue = if (pressed) 0.985f else 1f,
         animationSpec = motion.fastSpatialSpec(),
         label = "picker_row_scale"
     )
@@ -729,10 +737,12 @@ private fun TeamPickerRow(
                 scaleY = scale
             }
             .clip(shape)
-            .clickable(
+            .toggleable(
+                value = isSelected,
                 interactionSource = interactionSource,
                 indication = androidx.compose.material3.ripple(),
-                onClick = onClick
+                role = Role.Checkbox,
+                onValueChange = { onClick() }
             )
             .testTag("team_picker_item_${entry.teamKey}")
     ) {
@@ -745,7 +755,7 @@ private fun TeamPickerRow(
                             drawRect(
                                 brush = Brush.horizontalGradient(
                                     colors = listOf(
-                                        teamAccent.copy(alpha = 0.18f),
+                                        teamAccent.copy(alpha = 0.16f),
                                         Color.Transparent
                                     )
                                 )
@@ -756,25 +766,25 @@ private fun TeamPickerRow(
                     }
                 )
                 .heightIn(min = 66.dp)
-                .padding(start = 10.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(width = 3.dp, height = 28.dp)
+                    .size(width = 4.dp, height = 28.dp)
                     .clip(CircleShape)
                     .background(teamAccent.copy(alpha = if (isSelected) 1f else 0.45f))
             )
-            TeamLogoBadge(team = teamModel, size = 38.dp)
+            TeamLogoBadge(team = teamModel, size = 40.dp)
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = entry.name,
                     style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                    fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    maxLines = 2,
+                    overflow = TextOverflow.Visible
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -786,7 +796,7 @@ private fun TeamPickerRow(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Surface(
-                        shape = RoundedCornerShape(6.dp),
+                        shape = CircleShape,
                         color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
                     ) {
                         Text(
@@ -794,7 +804,7 @@ private fun TeamPickerRow(
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                         )
                     }
                 }
@@ -806,7 +816,7 @@ private fun TeamPickerRow(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(34.dp)
+                        .size(36.dp)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f))
                 ) {
@@ -814,21 +824,21 @@ private fun TeamPickerRow(
                         imageVector = Icons.Rounded.CalendarMonth,
                         contentDescription = scheduleCd,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(34.dp)
+                    .size(36.dp)
                     .clip(CircleShape)
                     .background(actionBg)
             ) {
                 AnimatedContent(
                     targetState = isSelected,
                     transitionSpec = {
-                        (scaleIn(motion.fastSpatialSpec(), initialScale = 0.6f) + fadeIn(motion.fastEffectsSpec()))
+                        (scaleIn(motion.fastSpatialSpec(), initialScale = 0.65f) + fadeIn(motion.fastEffectsSpec()))
                             .togetherWith(scaleOut(motion.fastSpatialSpec(), targetScale = 0.6f) + fadeOut(motion.fastEffectsSpec()))
                     },
                     label = "picker_check_icon"
@@ -837,7 +847,7 @@ private fun TeamPickerRow(
                         imageVector = if (checked) Icons.Rounded.Check else Icons.Rounded.Add,
                         contentDescription = null,
                         tint = actionFg,
-                        modifier = Modifier.size(19.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }

@@ -1,7 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,14 +9,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -27,8 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -51,12 +47,11 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -73,6 +68,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -83,7 +82,6 @@ import coil.request.ImageRequest
 import com.example.data.model.AlertSettings
 import com.example.data.model.MatchStatus
 import com.example.data.model.TeamScheduleGame
-import com.example.data.model.UserMatchPick
 import com.example.ui.components.contrastOnAccent
 import com.example.ui.components.readableTeamAccent
 import com.example.ui.components.segmentedListItemShape
@@ -105,19 +103,19 @@ fun BorderlessSearchField(
     val extra = extraStrings
     Surface(
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = modifier.height(48.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(start = 14.dp, end = if (query.isNotEmpty()) 2.dp else 14.dp)
+            modifier = Modifier.padding(start = 16.dp, end = if (query.isNotEmpty()) 2.dp else 16.dp)
         ) {
             Icon(
                 imageVector = Icons.Rounded.Search,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(20.dp)
             )
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                 if (query.isEmpty()) {
@@ -133,12 +131,14 @@ fun BorderlessSearchField(
                     value = query,
                     onValueChange = onQueryChange,
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
                     textStyle = MaterialTheme.typography.bodyMedium.copy(
                         color = MaterialTheme.colorScheme.onSurface
                     ),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .semantics { contentDescription = placeholder }
                         .testTag(testTag)
                 )
             }
@@ -147,7 +147,7 @@ fun BorderlessSearchField(
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = extra.clearSearchCd,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
@@ -183,18 +183,18 @@ fun QuietHoursSettingsCard(
                         role = Role.Switch,
                         onValueChange = { checked -> onUpdate { it.copy(quietHoursEnabled = checked) } }
                     )
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Surface(
                     shape = CircleShape,
                     color = if (settings.quietHoursEnabled && enabled) {
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
                     } else {
                         MaterialTheme.colorScheme.surfaceContainerHighest
                     },
-                    modifier = Modifier.size(38.dp)
+                    modifier = Modifier.size(40.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
@@ -236,14 +236,14 @@ fun QuietHoursSettingsCard(
                     enabled = enabled,
                     onCheckedChange = null,
                     thumbContent = if (settings.quietHoursEnabled) {
-                        { Icon(Icons.Rounded.Check, null, modifier = Modifier.size(14.dp)) }
+                        { Icon(Icons.Rounded.Check, null, modifier = Modifier.size(16.dp)) }
                     } else null
                 )
             }
 
             if (settings.quietHoursEnabled && enabled) {
                 Column(
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(extra.quietHoursStart, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -254,7 +254,7 @@ fun QuietHoursSettingsCard(
                                 modifier = Modifier
                                     .height(48.dp)
                                     .clip(CircleShape)
-                                    .clickable(role = Role.RadioButton) {
+                                    .selectable(selected = selected, role = Role.RadioButton) {
                                         onUpdate { it.copy(quietStartHour = h) }
                                     },
                                 contentAlignment = Alignment.Center
@@ -283,7 +283,7 @@ fun QuietHoursSettingsCard(
                                 modifier = Modifier
                                     .height(48.dp)
                                     .clip(CircleShape)
-                                    .clickable(role = Role.RadioButton) {
+                                    .selectable(selected = selected, role = Role.RadioButton) {
                                         onUpdate { it.copy(quietEndHour = h) }
                                     },
                                 contentAlignment = Alignment.Center
@@ -327,14 +327,14 @@ fun ReminderLeadTimeCard(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                    modifier = Modifier.size(38.dp)
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                    modifier = Modifier.size(40.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(Icons.Rounded.Schedule, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
@@ -431,19 +431,19 @@ fun UnifiedTeamScheduleSheet(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = 16.dp)
                 .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Surface(
-                shape = RoundedCornerShape(26.dp),
+                shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Brush.horizontalGradient(listOf(teamAccent.copy(alpha = 0.28f), Color.Transparent)))
+                        .background(Brush.horizontalGradient(listOf(teamAccent.copy(alpha = 0.24f), Color.Transparent)))
                         .padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -451,7 +451,7 @@ fun UnifiedTeamScheduleSheet(
                     Surface(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.94f),
-                        modifier = Modifier.size(54.dp)
+                        modifier = Modifier.size(56.dp)
                     ) {
                         val logoUrl = info?.logoUrl ?: selectedRow.logoUrl
                         Box(contentAlignment = Alignment.Center) {
@@ -467,7 +467,7 @@ fun UnifiedTeamScheduleSheet(
                                     model = logoRequest,
                                     contentDescription = selectedRow.teamName,
                                     contentScale = ContentScale.Fit,
-                                    modifier = Modifier.fillMaxSize().padding(7.dp)
+                                    modifier = Modifier.fillMaxSize().padding(8.dp)
                                 )
                             } else {
                                 Text(selectedRow.abbreviation.take(3), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
@@ -540,7 +540,7 @@ fun UnifiedTeamScheduleSheet(
                                     .weight(1f)
                                     .height(48.dp)
                                     .clip(CircleShape)
-                                    .clickable(role = Role.Tab) { sheetTab = idx },
+                                    .selectable(selected = selected, role = Role.Tab) { sheetTab = idx },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Surface(
@@ -557,7 +557,7 @@ fun UnifiedTeamScheduleSheet(
                                         Text(
                                             text = label,
                                             style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
+                                            fontWeight = FontWeight.SemiBold,
                                             color = if (selected) contrastOnAccent(teamAccent) else MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 2,
                                             overflow = TextOverflow.Visible
@@ -573,7 +573,7 @@ fun UnifiedTeamScheduleSheet(
                             if (info.upcomingGames.isEmpty()) {
                                 Text(extra.noUpcomingGames, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp))
                             } else {
-                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     info.upcomingGames.forEachIndexed { idx, g ->
                                         UnifiedScheduleGameRow(
                                             game = g,
@@ -618,7 +618,7 @@ fun UnifiedTeamScheduleSheet(
                                         }
                                     }
                                 }
-                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     info.recentGames.forEachIndexed { idx, g ->
                                         UnifiedScheduleGameRow(
                                             game = g,
@@ -654,16 +654,17 @@ private fun UnifiedScheduleGameRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 14.dp, end = if (onAddToCalendar != null) 4.dp else 14.dp, top = 10.dp, bottom = 10.dp),
+                .padding(start = 16.dp, end = if (onAddToCalendar != null) 4.dp else 14.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (!game.opponentLogoUrl.isNullOrBlank()) {
+            var oppLogoFailed by remember(game.opponentLogoUrl) { mutableStateOf(false) }
+            if (!game.opponentLogoUrl.isNullOrBlank() && !oppLogoFailed) {
                 val oppContext = LocalContext.current
                 val oppRequest = remember(game.opponentLogoUrl, oppContext) {
                     ImageRequest.Builder(oppContext).data(game.opponentLogoUrl).size(96).crossfade(150).memoryCachePolicy(CachePolicy.ENABLED).diskCachePolicy(CachePolicy.ENABLED).build()
                 }
-                AsyncImage(model = oppRequest, contentDescription = game.opponentName, contentScale = ContentScale.Fit, modifier = Modifier.size(28.dp))
+                AsyncImage(model = oppRequest, contentDescription = game.opponentName, onError = { oppLogoFailed = true }, contentScale = ContentScale.Fit, modifier = Modifier.size(28.dp))
             } else {
                 Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.size(28.dp)) {
                     Box(contentAlignment = Alignment.Center) {
@@ -671,7 +672,7 @@ private fun UnifiedScheduleGameRow(
                     }
                 }
             }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("${if (game.isHome) "vs" else "@"} ${game.opponentName}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Visible)
                 val meta = listOf(game.dateLabel, game.venue).filter { it.isNotBlank() }.joinToString(" · ")
                 Text(meta, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Visible)
@@ -680,12 +681,12 @@ private fun UnifiedScheduleGameRow(
                 val bg = when (game.outcome) { "W" -> MaterialTheme.colorScheme.primaryContainer; "L" -> MaterialTheme.colorScheme.errorContainer; else -> MaterialTheme.colorScheme.surfaceContainerHighest }
                 val fg = when (game.outcome) { "W" -> MaterialTheme.colorScheme.onPrimaryContainer; "L" -> MaterialTheme.colorScheme.onErrorContainer; else -> MaterialTheme.colorScheme.onSurface }
                 Surface(shape = CircleShape, color = bg) {
-                    Text("${game.outcome}  ${game.scoreText}", style = ClockMonoStyle, fontWeight = FontWeight.Bold, color = fg, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                    Text("${game.outcome}  ${game.scoreText}", style = ClockMonoStyle, fontWeight = FontWeight.Bold, color = fg, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                 }
             } else {
                 if (game.status == MatchStatus.LIVE) {
                     Surface(shape = CircleShape, color = MaterialTheme.colorScheme.errorContainer) {
-                        Text("LIVE", style = ClockMonoStyle, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                        Text("LIVE", style = ClockMonoStyle, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                     }
                 }
                 if (onAddToCalendar != null) {

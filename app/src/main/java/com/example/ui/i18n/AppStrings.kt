@@ -29,9 +29,9 @@ enum class AppLanguage(
         fun resolve(code: String, deviceLocale: Locale = Locale.getDefault()): AppLanguage {
             val selected = fromCode(code)
             if (selected != SYSTEM) return selected
-            val tag = deviceLocale.toLanguageTag().lowercase()
-            val lang = deviceLocale.language.lowercase()
-            val country = deviceLocale.country.uppercase()
+            val tag = deviceLocale.toLanguageTag().lowercase(Locale.ROOT)
+            val lang = deviceLocale.language.lowercase(Locale.ROOT)
+            val country = deviceLocale.country.uppercase(Locale.ROOT)
             return when {
                 lang == "zh" && (country in setOf("CN", "SG") || tag.contains("hans")) -> ZH_CN
                 lang == "zh" -> ZH_TW
@@ -1143,6 +1143,7 @@ fun SportCategory.localizedLabel(lang: AppLanguage): String = when (lang) {
         SportCategory.VOLLEYBALL -> "排球"
         SportCategory.RUGBY -> "橄榄球"
         SportCategory.AQUATICS -> "水上・游泳"
+        SportCategory.CRICKET -> "板球"
     }
     AppLanguage.EN -> when (this) {
         SportCategory.ALL -> "All"
@@ -1158,6 +1159,7 @@ fun SportCategory.localizedLabel(lang: AppLanguage): String = when (lang) {
         SportCategory.VOLLEYBALL -> "Volleyball"
         SportCategory.RUGBY -> "Rugby"
         SportCategory.AQUATICS -> "Aquatics"
+        SportCategory.CRICKET -> "Cricket"
     }
     AppLanguage.JA -> when (this) {
         SportCategory.ALL -> "すべて"
@@ -1173,6 +1175,7 @@ fun SportCategory.localizedLabel(lang: AppLanguage): String = when (lang) {
         SportCategory.VOLLEYBALL -> "バレーボール"
         SportCategory.RUGBY -> "ラグビー"
         SportCategory.AQUATICS -> "水泳・水球"
+        SportCategory.CRICKET -> "クリケット"
     }
     AppLanguage.KO -> when (this) {
         SportCategory.ALL -> "전체"
@@ -1188,6 +1191,7 @@ fun SportCategory.localizedLabel(lang: AppLanguage): String = when (lang) {
         SportCategory.VOLLEYBALL -> "배구"
         SportCategory.RUGBY -> "럭비"
         SportCategory.AQUATICS -> "수영·수구"
+        SportCategory.CRICKET -> "크리켓"
     }
     AppLanguage.ES -> when (this) {
         SportCategory.ALL -> "Todos"
@@ -1203,6 +1207,7 @@ fun SportCategory.localizedLabel(lang: AppLanguage): String = when (lang) {
         SportCategory.VOLLEYBALL -> "Voleibol"
         SportCategory.RUGBY -> "Rugby"
         SportCategory.AQUATICS -> "Acuáticos"
+        SportCategory.CRICKET -> "Críquet"
     }
     AppLanguage.SYSTEM -> localizedLabel(AppLanguage.resolve(AppLanguage.SYSTEM.code))
 }
