@@ -2,10 +2,21 @@ package com.example.ui.components
 
 import androidx.core.graphics.toColorInt
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -63,6 +74,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
@@ -83,6 +95,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -371,12 +385,105 @@ fun PulsingLiveDot(
     color: Color = MaterialTheme.colorScheme.error,
     modifier: Modifier = Modifier
 ) {
+    val transition = rememberInfiniteTransition(label = "live_dot_pulse")
+    val haloProgress = transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1550, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "live_dot_halo"
+    )
+    val coreBreath = transition.animateFloat(
+        initialValue = 0.86f,
+        targetValue = 1.08f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 775, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "live_dot_core"
+    )
     Box(
         modifier = modifier
             .size(size)
+            .drawBehind {
+                val p = haloProgress.value
+                val baseRadius = this.size.minDimension * 0.5f
+                drawCircle(
+                    color = color.copy(alpha = (1f - p) * 0.52f),
+                    radius = baseRadius * (1f + p * 1.45f)
+                )
+            }
+            .graphicsLayer {
+                val s = coreBreath.value
+                scaleX = s
+                scaleY = s
+            }
             .clip(CircleShape)
             .background(color)
     )
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun AnimatedFollowBellIcon(
+    isFollowed: Boolean,
+    contentDescription: String,
+    activeTint: Color = MaterialTheme.colorScheme.primary,
+    inactiveTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    iconSize: Dp = 20.dp,
+    modifier: Modifier = Modifier
+) {
+    val motion = MaterialTheme.motionScheme
+    val wiggle = remember { Animatable(0f) }
+    val popScale = remember { Animatable(1f) }
+    var initialized by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isFollowed) {
+        if (!initialized) {
+            initialized = true
+            return@LaunchedEffect
+        }
+        if (isFollowed) {
+            popScale.animateTo(1.26f, motion.fastSpatialSpec())
+            wiggle.animateTo(-18f, tween(70))
+            wiggle.animateTo(14f, tween(80))
+            wiggle.animateTo(-7f, tween(70))
+            wiggle.animateTo(0f, motion.fastSpatialSpec())
+            popScale.animateTo(1f, motion.fastSpatialSpec())
+        } else {
+            popScale.animateTo(0.84f, tween(80))
+            popScale.animateTo(1f, motion.fastSpatialSpec())
+        }
+    }
+
+    val tint by animateColorAsState(
+        targetValue = if (isFollowed) activeTint else inactiveTint,
+        animationSpec = motion.fastEffectsSpec(),
+        label = "follow_bell_tint"
+    )
+
+    AnimatedContent(
+        targetState = isFollowed,
+        transitionSpec = {
+            (scaleIn(motion.fastSpatialSpec(), initialScale = 0.65f) + fadeIn(motion.fastEffectsSpec()))
+                .togetherWith(scaleOut(motion.fastSpatialSpec(), targetScale = 0.65f) + fadeOut(motion.fastEffectsSpec()))
+        },
+        label = "follow_bell_icon",
+        modifier = modifier.graphicsLayer {
+            scaleX = popScale.value
+            scaleY = popScale.value
+            rotationZ = wiggle.value
+        }
+    ) { followed ->
+        Icon(
+            imageVector = if (followed) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsNone,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(iconSize)
+        )
+    }
 }
 
 @Composable
@@ -428,24 +535,46 @@ fun RollingScoreText(
         return
     }
     val motion = MaterialTheme.motionScheme
+    val accentFlash = MaterialTheme.colorScheme.primary
+    val bumpScale = remember { Animatable(1f) }
+    val flashAmount = remember { Animatable(0f) }
+    var lastSeen by remember { mutableStateOf(scoreText) }
+
+    LaunchedEffect(scoreText) {
+        if (scoreText != lastSeen) {
+            lastSeen = scoreText
+            flashAmount.snapTo(1f)
+            bumpScale.animateTo(1.16f, tween(90))
+            bumpScale.animateTo(1f, motion.fastSpatialSpec())
+            flashAmount.animateTo(0f, tween(520, easing = FastOutSlowInEasing))
+        }
+    }
+
+    val effectiveColor = lerpColor(color, accentFlash, flashAmount.value * 0.85f)
+
     AnimatedContent(
         targetState = scoreText,
         transitionSpec = {
-            // Roll up when the score grows, down when it is corrected downwards,
-            // so the spring direction always matches what actually happened.
-            val goingUp = (targetState.toIntOrNull() ?: 0) >= (initialState.toIntOrNull() ?: 0)
+            val targetNum = targetState.trim().toDoubleOrNull()
+            val initialNum = initialState.trim().toDoubleOrNull()
+            val goingUp = if (targetNum != null && initialNum != null) targetNum >= initialNum else true
             val dir = if (goingUp) 1 else -1
             ((slideInVertically(motion.fastSpatialSpec()) { dir * it / 2 } + fadeIn(motion.fastEffectsSpec()))
                 .togetherWith(slideOutVertically(motion.fastSpatialSpec()) { -dir * it / 2 } + fadeOut(motion.fastEffectsSpec())))
                 .using(SizeTransform(clip = false))
         },
         label = "rolling_score",
-        modifier = modifier.clipToBounds()
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = bumpScale.value
+                scaleY = bumpScale.value
+            }
+            .clipToBounds()
     ) { value ->
         Text(
             text = value,
             style = style,
-            color = color,
+            color = effectiveColor,
             maxLines = 1,
             softWrap = false
         )
@@ -515,7 +644,10 @@ fun LeagueFilterRow(
                         checkedContentColor = MaterialTheme.colorScheme.onPrimary
                     ),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                    modifier = Modifier.height(40.dp).testTag("scores_followed_filter_toggle")
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .height(40.dp)
+                        .testTag("scores_followed_filter_toggle")
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.NotificationsActive,
@@ -547,7 +679,15 @@ fun LeagueFilterRow(
                     checkedContentColor = MaterialTheme.colorScheme.onPrimary
                 ),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                modifier = Modifier.height(40.dp).testTag("league_chip_${league.id}")
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .height(40.dp)
+                    .animateItem(
+                        fadeInSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                        fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                        placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec()
+                    )
+                    .testTag("league_chip_${league.id}")
             ) {
                 Icon(
                     imageVector = leagueIcon(league),
@@ -599,7 +739,7 @@ fun FeaturedLiveHeroCard(
 
     val heroInteraction = remember { MutableInteractionSource() }
     val heroPressed by heroInteraction.collectIsPressedAsState()
-    val heroScale by animateFloatAsState(
+    val heroScale = animateFloatAsState(
         targetValue = if (heroPressed) 0.985f else 1f,
         animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "hero_press_scale"
@@ -611,11 +751,12 @@ fun FeaturedLiveHeroCard(
         modifier = modifier
             .fillMaxWidth()
             .then(if (applyHorizontalPadding) Modifier.padding(horizontal = 16.dp) else Modifier)
-            .graphicsLayer {
-                scaleX = heroScale
-                scaleY = heroScale
-            }
             .sharedMatchContainer(match.id)
+            .graphicsLayer {
+                val s = heroScale.value
+                scaleX = s
+                scaleY = s
+            }
             .testTag("featured_hero_card_${match.id}"),
         shape = RoundedCornerShape(28.dp),
         color = surfaceBase,
@@ -627,9 +768,9 @@ fun FeaturedLiveHeroCard(
                 .background(
                     Brush.linearGradient(
                         colors = listOf(
-                            awayColor.copy(alpha = 0.14f),
+                            awayColor.copy(alpha = 0.16f),
                             surfaceBase,
-                            homeColor.copy(alpha = 0.14f)
+                            homeColor.copy(alpha = 0.16f)
                         )
                     )
                 )
@@ -637,8 +778,8 @@ fun FeaturedLiveHeroCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 // Header row: status + league (follow button sits at TopEnd so row stays compact)
                 Row(
@@ -823,11 +964,12 @@ fun FeaturedLiveHeroCard(
                     .padding(top = 2.dp, end = 2.dp)
                     .testTag("hero_follow_button")
             ) {
-                Icon(
-                    imageVector = if (isFollowed) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsNone,
+                AnimatedFollowBellIcon(
+                    isFollowed = isFollowed,
                     contentDescription = if (isFollowed) appStrings.removeFollowCd else appStrings.addFollowCd,
-                    tint = if (isFollowed) primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
+                    activeTint = primary,
+                    inactiveTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    iconSize = 20.dp
                 )
             }
         }
@@ -914,11 +1056,6 @@ fun MatchScoreCard(
     val awayFav = "${match.league.id}_${match.awayTeam.id}" in favoriteTeamKeys
     val homeFav = "${match.league.id}_${match.homeTeam.id}" in favoriteTeamKeys
     val hasFavTeam = awayFav || homeFav
-    val favColor = when {
-        homeFav -> readableTeamAccent(match.homeTeam.colorHex, MaterialTheme.colorScheme.primary)
-        awayFav -> readableTeamAccent(match.awayTeam.colorHex, MaterialTheme.colorScheme.primary)
-        else -> MaterialTheme.colorScheme.primary
-    }
     val awayAccent = if (isLive || awayFav) {
         parseTeamAccent(match.awayTeam.colorHex, MaterialTheme.colorScheme.secondary)
     } else Color.Transparent
@@ -928,7 +1065,7 @@ fun MatchScoreCard(
 
     val cardInteraction = remember { MutableInteractionSource() }
     val cardPressed by cardInteraction.collectIsPressedAsState()
-    val cardScale by animateFloatAsState(
+    val cardScale = animateFloatAsState(
         targetValue = if (cardPressed) 0.985f else 1f,
         animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "match_card_press_scale"
@@ -939,11 +1076,12 @@ fun MatchScoreCard(
         interactionSource = cardInteraction,
         modifier = modifier
             .fillMaxWidth()
+            .sharedMatchContainer(match.id, shape = shape)
             .graphicsLayer {
-                scaleX = cardScale
-                scaleY = cardScale
+                val s = cardScale.value
+                scaleX = s
+                scaleY = s
             }
-            .sharedMatchContainer(match.id)
             .testTag("match_card_${match.id}"),
         shape = shape,
         color = when {
@@ -987,23 +1125,42 @@ fun MatchScoreCard(
                         .padding(end = 44.dp)
                 ) {
                     if (isLive) {
-                        PulsingLiveDot(size = 6.dp, color = liveColor)
-                        Text(
-                            text = match.statusDetail,
-                            style = ClockMonoStyle,
-                            color = liveColor,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 2
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(liveColor.copy(alpha = 0.14f))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            PulsingLiveDot(size = 6.dp, color = liveColor)
+                            Text(
+                                text = match.statusDetail,
+                                style = ClockMonoStyle,
+                                color = liveColor,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                    } else if (match.status == MatchStatus.UPCOMING) {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = match.statusDetail,
+                                style = ClockMonoStyle,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1
+                            )
+                        }
                     } else {
                         Text(
                             text = match.statusDetail,
                             style = ClockMonoStyle,
-                            color = if (match.status == MatchStatus.UPCOMING) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2
                         )
                     }
@@ -1113,17 +1270,15 @@ fun MatchScoreCard(
                 onClick = onToggleFollow,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
+                    .padding(top = 4.dp, end = 4.dp)
                     .testTag("follow_btn_${match.id}")
             ) {
-                Icon(
-                    imageVector = if (isFollowed) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsNone,
+                AnimatedFollowBellIcon(
+                    isFollowed = isFollowed,
                     contentDescription = if (isFollowed) appStrings.removeFollowCd else appStrings.addFollowCd,
-                    tint = if (isFollowed) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                    },
-                    modifier = Modifier.size(16.dp)
+                    activeTint = MaterialTheme.colorScheme.primary,
+                    inactiveTint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    iconSize = 17.dp
                 )
             }
         }
@@ -1265,7 +1420,30 @@ fun MomentumSparkline(
 
     val homePct = (winProbHome.last().coerceIn(0f, 1f) * 100).toInt()
     val awayPct = (100 - homePct).coerceAtLeast(0)
-    val homeRatio = (winProbHome.last().coerceIn(0.05f, 0.95f))
+    var barRevealed by remember { mutableStateOf(false) }
+    val revealProgress = remember { Animatable(0f) }
+    val motion = MaterialTheme.motionScheme
+    LaunchedEffect(winProbHome.size) {
+        barRevealed = true
+        revealProgress.snapTo(0f)
+        revealProgress.animateTo(1f, tween(durationMillis = 680, easing = FastOutSlowInEasing))
+    }
+    val targetHomeRatio = if (barRevealed) winProbHome.last().coerceIn(0.05f, 0.95f) else 0.5f
+    val homeRatio by animateFloatAsState(
+        targetValue = targetHomeRatio,
+        animationSpec = motion.defaultSpatialSpec(),
+        label = "momentum_home_ratio"
+    )
+    val haloTransition = rememberInfiniteTransition(label = "momentum_halo")
+    val endpointHalo = haloTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "momentum_endpoint_halo"
+    )
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -1320,14 +1498,14 @@ fun MomentumSparkline(
             ) {
                 Box(
                     modifier = Modifier
-                        .weight(1f - homeRatio)
+                        .weight((1f - homeRatio).coerceAtLeast(0.05f))
                         .fillMaxHeight()
                         .clip(CircleShape)
                         .background(awayAccent.copy(alpha = if (awayPct >= homePct) 1f else 0.45f))
                 )
                 Box(
                     modifier = Modifier
-                        .weight(homeRatio)
+                        .weight(homeRatio.coerceAtLeast(0.05f))
                         .fillMaxHeight()
                         .clip(CircleShape)
                         .background(homeAccent.copy(alpha = if (homePct >= awayPct) 1f else 0.45f))
@@ -1342,6 +1520,7 @@ fun MomentumSparkline(
                 ) {
                     val w = size.width
                     val h = size.height
+                    val revealW = w * revealProgress.value
                     drawLine(
                         color = midLineColor.copy(alpha = 0.6f),
                         start = Offset(0f, h / 2f),
@@ -1370,29 +1549,33 @@ fun MomentumSparkline(
                         lineTo(points.first().x, h / 2f)
                         close()
                     }
-                    drawPath(
-                        path = fillPath,
-                        brush = Brush.verticalGradient(
-                            colors = listOf(homeAccent.copy(alpha = 0.28f), awayAccent.copy(alpha = 0.08f))
+                    clipRect(right = revealW) {
+                        drawPath(
+                            path = fillPath,
+                            brush = Brush.verticalGradient(
+                                colors = listOf(homeAccent.copy(alpha = 0.28f), awayAccent.copy(alpha = 0.08f))
+                            )
                         )
-                    )
-                    drawPath(
-                        path = path,
-                        color = homeAccent,
-                        style = Stroke(width = 5f)
-                    )
-                    // Highlight latest endpoint with soft halo dot
-                    val lastPt = points.last()
-                    drawCircle(
-                        color = homeAccent.copy(alpha = 0.28f),
-                        radius = 12f,
-                        center = lastPt
-                    )
-                    drawCircle(
-                        color = homeAccent,
-                        radius = 6f,
-                        center = lastPt
-                    )
+                        drawPath(
+                            path = path,
+                            color = homeAccent,
+                            style = Stroke(width = 5f)
+                        )
+                    }
+                    if (revealProgress.value > 0.92f) {
+                        val lastPt = points.last()
+                        val hp = endpointHalo.value
+                        drawCircle(
+                            color = homeAccent.copy(alpha = (1f - hp) * 0.45f),
+                            radius = 8f + hp * 16f,
+                            center = lastPt
+                        )
+                        drawCircle(
+                            color = homeAccent,
+                            radius = 6f,
+                            center = lastPt
+                        )
+                    }
                 }
                 Text(
                     text = "50%",
@@ -1415,6 +1598,7 @@ fun MomentumSparkline(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SettingsActionButton(
     unreadCount: Int,
@@ -1423,27 +1607,25 @@ fun SettingsActionButton(
     modifier: Modifier = Modifier
 ) {
     val cd = appStrings.settingsCd
+    val motion = MaterialTheme.motionScheme
     FilledTonalIconButton(
         onClick = onClick,
         modifier = modifier.testTag(testTag)
     ) {
-        if (unreadCount > 0) {
-            BadgedBox(
-                badge = {
+        BadgedBox(
+            badge = {
+                AnimatedVisibility(
+                    visible = unreadCount > 0,
+                    enter = scaleIn(motion.fastSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
+                    exit = scaleOut(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec())
+                ) {
                     Badge(
                         containerColor = MaterialTheme.colorScheme.error,
                         contentColor = MaterialTheme.colorScheme.onError
                     )
                 }
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Settings,
-                    contentDescription = cd,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(22.dp)
-                )
             }
-        } else {
+        ) {
             Icon(
                 imageVector = Icons.Rounded.Settings,
                 contentDescription = cd,

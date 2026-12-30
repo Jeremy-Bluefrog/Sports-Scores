@@ -9,6 +9,7 @@ import com.example.data.model.LineupPlayer
 import com.example.data.model.MatchPredictorInfo
 import com.example.data.model.ShotCoordinate
 import com.example.data.model.SportLeague
+import com.example.data.model.TeamDirectoryEntry
 import com.example.data.model.TeamRankingEntry
 import org.json.JSONArray
 import org.json.JSONObject
@@ -31,6 +32,14 @@ object EspnExtrasParser {
         "yyyy-MM-dd'T'HH:mm:ssXXX",
         "yyyy-MM-dd'T'HH:mmXXX"
     )
+
+    private val isoFormatters: ThreadLocal<List<SimpleDateFormat>> = object : ThreadLocal<List<SimpleDateFormat>>() {
+        override fun initialValue(): List<SimpleDateFormat> = isoFormats.map { pattern ->
+            SimpleDateFormat(pattern, Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }
+        }
+    }
 
     fun normalizeHttps(raw: String?): String? {
         val trimmed = raw?.trim().orEmpty()
@@ -83,11 +92,9 @@ object EspnExtrasParser {
 
     private fun parseIsoMillis(raw: String): Long {
         if (raw.isBlank()) return 0L
-        for (pattern in isoFormats) {
+        val formatters = isoFormatters.get() ?: return 0L
+        for (fmt in formatters) {
             try {
-                val fmt = SimpleDateFormat(pattern, Locale.US).apply {
-                    timeZone = TimeZone.getTimeZone("UTC")
-                }
                 val parsed = fmt.parse(raw)
                 if (parsed != null) return parsed.time
             } catch (_: Exception) {
@@ -593,5 +600,143 @@ object EspnExtrasParser {
             yardLinePct = pct,
             downDistanceText = downDistanceText
         )
+    }
+
+    fun parseLeagueTeams(json: String, league: SportLeague): List<TeamDirectoryEntry> {
+        val root = JSONObject(json)
+        val out = ArrayList<TeamDirectoryEntry>()
+        val seenIds = HashSet<String>()
+
+        fun consumeTeamArray(arr: JSONArray?) {
+            if (arr == null) return
+            for (i in 0 until arr.length()) {
+                val wrapper = arr.optJSONObject(i) ?: continue
+                val team = wrapper.optJSONObject("team") ?: wrapper
+                val id = team.optString("id", "").trim()
+                if (id.isEmpty() || !seenIds.add(id)) continue
+                val name = team.optString("displayName", "")
+                    .ifBlank { team.optString("name", "") }
+                    .trim()
+                if (name.isEmpty()) continue
+                val shortName = team.optString("shortDisplayName", "")
+                    .ifBlank { team.optString("nickname", "") }
+                    .ifBlank { team.optString("name", "") }
+                    .ifBlank { name }
+                    .trim()
+                val abbr = team.optString("abbreviation", "")
+                    .ifBlank { shortName.take(3).uppercase(Locale.US) }
+                    .trim()
+                val logos = team.optJSONArray("logos")
+                val rawLogo = logos?.optJSONObject(0)?.optString("href")
+                    ?: team.optString("logo").takeIf { it.isNotBlank() }
+                val color = team.optString("color", "")
+                    .takeIf { it.isNotBlank() && it != "null" }
+                    ?.removePrefix("#")
+                out.add(
+                    TeamDirectoryEntry(
+                        teamId = id,
+                        league = league,
+                        name = name,
+                        shortName = shortName,
+                        abbreviation = abbr,
+                        logoUrl = normalizeHttps(rawLogo),
+                        colorHex = color
+                    )
+                )
+            }
+        }
+
+        val sports = root.optJSONArray("sports")
+        if (sports != null && sports.length() > 0) {
+            for (s in 0 until sports.length()) {
+                val leagues = sports.optJSONObject(s)?.optJSONArray("leagues") ?: continue
+                for (l in 0 until leagues.length()) {
+                    consumeTeamArray(leagues.optJSONObject(l)?.optJSONArray("teams"))
+                }
+            }
+        }
+        if (out.isEmpty()) {
+            consumeTeamArray(root.optJSONArray("teams"))
+        }
+        return out.sortedBy { it.name.lowercase(Locale.US) }
+    }
+
+    fun parseTeamSearchResults(json: String): List<TeamDirectoryEntry> {
+        val root = JSONObject(json)
+        val items = root.optJSONArray("items") ?: return emptyList()
+        val out = ArrayList<TeamDirectoryEntry>()
+        val seenKeys = HashSet<String>()
+
+        for (i in 0 until items.length()) {
+            val item = items.optJSONObject(i) ?: continue
+            val type = item.optString("type", "team").lowercase(Locale.US)
+            if (type.isNotBlank() && type != "team") continue
+
+            val id = item.optString("id", "").trim()
+            if (id.isEmpty()) continue
+
+            val sportSlug = item.optString("sport", "")
+                .ifBlank { item.optString("defaultSportSlug", "") }
+                .trim()
+            var leagueSlug = item.optString("league", "")
+                .ifBlank { item.optString("defaultLeagueSlug", "") }
+                .trim()
+            if (leagueSlug.isBlank()) {
+                val links = item.optJSONArray("links")
+                if (links != null) {
+                    for (j in 0 until links.length()) {
+                        val href = links.optJSONObject(j)?.optString("href").orEmpty()
+                        val matchLeague = Regex("/league/([a-zA-Z0-9._-]+)").find(href)?.groupValues?.getOrNull(1)
+                        if (!matchLeague.isNullOrBlank()) {
+                            leagueSlug = matchLeague
+                            break
+                        }
+                        val matchSeg = Regex("espn\\.com/([a-zA-Z0-9._-]+)/team/").find(href)?.groupValues?.getOrNull(1)
+                        if (!matchSeg.isNullOrBlank() && matchSeg != "soccer") {
+                            leagueSlug = matchSeg
+                            break
+                        }
+                    }
+                }
+            }
+
+            val league = SportLeague.fromPath(sportSlug, leagueSlug) ?: continue
+            val key = "${league.id}_$id"
+            if (!seenKeys.add(key)) continue
+
+            val name = item.optString("displayName", "")
+                .ifBlank { item.optString("name", "") }
+                .trim()
+            if (name.isEmpty()) continue
+
+            val shortName = item.optString("shortDisplayName", "")
+                .ifBlank { item.optString("name", "") }
+                .ifBlank { name }
+                .trim()
+            val abbr = item.optString("abbreviation", "")
+                .ifBlank { shortName.take(3).uppercase(Locale.US) }
+                .trim()
+
+            val logos = item.optJSONArray("logos")
+            val rawLogo = logos?.optJSONObject(0)?.optString("href")
+                ?: item.optString("logo").takeIf { it.isNotBlank() }
+                ?: item.optJSONArray("images")?.optJSONObject(0)?.optString("url")
+            val color = item.optString("color", "")
+                .takeIf { it.isNotBlank() && it != "null" }
+                ?.removePrefix("#")
+
+            out.add(
+                TeamDirectoryEntry(
+                    teamId = id,
+                    league = league,
+                    name = name,
+                    shortName = shortName,
+                    abbreviation = abbr,
+                    logoUrl = normalizeHttps(rawLogo),
+                    colorHex = color
+                )
+            )
+        }
+        return out
     }
 }

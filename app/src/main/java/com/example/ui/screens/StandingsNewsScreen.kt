@@ -3,8 +3,11 @@ package com.example.ui.screens
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -87,6 +90,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -173,7 +177,7 @@ fun StandingsNewsScreen(
     val headerHeightDp = remember(headerHeightPx, density) {
         if (headerHeightPx > 0) with(density) { headerHeightPx.toDp() } else 172.dp
     }
-    val isScrolled by remember {
+    val isScrolled by remember(selectedSubTab) {
         derivedStateOf {
             when (selectedSubTab) {
                 1 -> leadersListState.firstVisibleItemIndex > 0 || leadersListState.firstVisibleItemScrollOffset > 12
@@ -407,10 +411,20 @@ fun StandingsNewsScreen(
                                 testTag = "standings_search_input",
                                 modifier = Modifier.weight(1f)
                             )
+                            val favChipBg by animateColorAsState(
+                                targetValue = if (favoritesOnly) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer,
+                                animationSpec = motionScheme.fastEffectsSpec(),
+                                label = "standings_fav_chip_bg"
+                            )
+                            val favChipFg by animateColorAsState(
+                                targetValue = if (favoritesOnly) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                animationSpec = motionScheme.fastEffectsSpec(),
+                                label = "standings_fav_chip_fg"
+                            )
                             Surface(
                                 onClick = { favoritesOnly = !favoritesOnly },
                                 shape = CircleShape,
-                                color = if (favoritesOnly) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer,
+                                color = favChipBg,
                                 modifier = Modifier.height(48.dp).testTag("standings_favorites_only_chip")
                             ) {
                                 Row(
@@ -418,18 +432,27 @@ fun StandingsNewsScreen(
                                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                                     modifier = Modifier.padding(horizontal = 13.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = if (favoritesOnly) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                        contentDescription = null,
-                                        tint = if (favoritesOnly) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(15.dp)
-                                    )
+                                    AnimatedContent(
+                                        targetState = favoritesOnly,
+                                        transitionSpec = {
+                                            (scaleIn(motionScheme.fastSpatialSpec(), initialScale = 0.6f) + fadeIn(motionScheme.fastEffectsSpec()))
+                                                .togetherWith(scaleOut(motionScheme.fastSpatialSpec(), targetScale = 0.6f) + fadeOut(motionScheme.fastEffectsSpec()))
+                                        },
+                                        label = "standings_fav_icon"
+                                    ) { fav ->
+                                        Icon(
+                                            imageVector = if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                            contentDescription = null,
+                                            tint = favChipFg,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
                                     Text(
                                         text = extra.favoritesOnly,
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 2,
-                                        color = if (favoritesOnly) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = favChipFg
                                     )
                                 }
                             }
@@ -480,6 +503,16 @@ fun StandingsNewsScreen(
                             ) {
                                 sortChips.forEach { (mode, label) ->
                                     val selectedSort = sortMode == mode
+                                    val sortBg by animateColorAsState(
+                                        targetValue = if (selectedSort) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        animationSpec = motionScheme.fastEffectsSpec(),
+                                        label = "standings_sort_bg"
+                                    )
+                                    val sortFg by animateColorAsState(
+                                        targetValue = if (selectedSort) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        animationSpec = motionScheme.fastEffectsSpec(),
+                                        label = "standings_sort_fg"
+                                    )
                                     Box(
                                         contentAlignment = Alignment.Center,
                                         modifier = Modifier
@@ -492,7 +525,7 @@ fun StandingsNewsScreen(
                                     ) {
                                         Surface(
                                             shape = CircleShape,
-                                            color = if (selectedSort) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            color = sortBg,
                                             modifier = Modifier.height(30.dp)
                                         ) {
                                             Box(
@@ -503,7 +536,7 @@ fun StandingsNewsScreen(
                                                     text = if (selectedSort) "$label ▼" else label,
                                                     style = MaterialTheme.typography.labelSmall,
                                                     fontWeight = if (selectedSort) FontWeight.Bold else FontWeight.Medium,
-                                                    color = if (selectedSort) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    color = sortFg,
                                                     maxLines = 2
                                                 )
                                             }
@@ -636,8 +669,19 @@ fun StandingsNewsScreen(
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 2.dp)
             ) {
+                val subtabMotion = MaterialTheme.motionScheme
                 subTabs.forEachIndexed { idx, label ->
                     val active = selectedSubTab == idx
+                    val subBg by animateColorAsState(
+                        targetValue = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        animationSpec = subtabMotion.fastEffectsSpec(),
+                        label = "standings_subtab_bg"
+                    )
+                    val subFg by animateColorAsState(
+                        targetValue = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        animationSpec = subtabMotion.fastEffectsSpec(),
+                        label = "standings_subtab_fg"
+                    )
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
@@ -648,7 +692,7 @@ fun StandingsNewsScreen(
                     ) {
                         Surface(
                             shape = CircleShape,
-                            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            color = subBg,
                             modifier = Modifier.height(34.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 14.dp)) {
@@ -657,7 +701,7 @@ fun StandingsNewsScreen(
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 2,
-                                    color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = subFg
                                 )
                             }
                         }
@@ -755,6 +799,7 @@ private fun TopThreePodiumCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun PodiumSlot(
     row: StandingRow,
@@ -764,8 +809,27 @@ private fun PodiumSlot(
     onClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val motion = MaterialTheme.motionScheme
+    val rise = remember(row.teamId) { Animatable(0f) }
+    LaunchedEffect(row.teamId) {
+        val delayMs = when (rankBadge) {
+            "1" -> 90L
+            "2" -> 0L
+            else -> 160L
+        }
+        if (delayMs > 0L) kotlinx.coroutines.delay(delayMs)
+        rise.animateTo(1f, motion.defaultSpatialSpec())
+    }
     Column(
         modifier = modifier
+            .graphicsLayer {
+                val p = rise.value
+                alpha = p.coerceIn(0f, 1f)
+                translationY = (1f - p) * 28f
+                val s = 0.90f + 0.10f * p
+                scaleX = s
+                scaleY = s
+            }
             .clip(RoundedCornerShape(18.dp))
             .clickable { onClick() }
             .padding(top = 4.dp),

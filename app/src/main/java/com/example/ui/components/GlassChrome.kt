@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeInput
@@ -44,6 +45,11 @@ fun ProgressiveGlassHeader(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val surfaceColor = MaterialTheme.colorScheme.background
+    val blurAlpha by animateFloatAsState(
+        targetValue = if (isScrolled) 1f else 0f,
+        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+        label = "glass_header_blur_alpha"
+    )
     val topScrimAlpha by animateFloatAsState(
         targetValue = if (isScrolled) tintAlpha else 0.78f,
         animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
@@ -71,26 +77,31 @@ fun ProgressiveGlassHeader(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .then(
-                if (isScrolled) {
-                    Modifier.hazeBlur(
+    ) {
+        if (blurAlpha > 0.005f) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .graphicsLayer { alpha = blurAlpha }
+                    .hazeBlur(
                         input = HazeInput.Sources(hazeState),
                         style = blurStyle
                     )
-                } else {
-                    Modifier
-                }
             )
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        surfaceColor.copy(alpha = topScrimAlpha),
-                        surfaceColor.copy(alpha = midScrimAlpha),
-                        Color.Transparent
+        }
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            surfaceColor.copy(alpha = topScrimAlpha),
+                            surfaceColor.copy(alpha = midScrimAlpha),
+                            Color.Transparent
+                        )
                     )
                 )
-            )
-    ) {
+        )
         Column(modifier = Modifier.fillMaxWidth()) {
             content()
         }

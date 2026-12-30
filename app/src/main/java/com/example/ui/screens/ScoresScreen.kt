@@ -2,18 +2,28 @@ package com.example.ui.screens
 
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.Image
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -31,13 +41,13 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -50,57 +60,56 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.PushPin
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SportsBaseball
+import androidx.compose.material.icons.rounded.SportsBasketball
+import androidx.compose.material.icons.rounded.SportsFootball
 import androidx.compose.material.icons.rounded.SportsScore
-import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.SportsSoccer
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ButtonGroup
-import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.Icon
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.ToggleButton
-import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.carousel.HorizontalCenteredHeroCarousel
+import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
-import androidx.compose.material3.carousel.HorizontalCenteredHeroCarousel
-import androidx.compose.material3.carousel.rememberCarouselState
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -111,53 +120,45 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.R
 import com.example.data.model.FavoriteTeam
 import com.example.data.model.FollowedMatch
 import com.example.data.model.MatchItem
 import com.example.data.model.MatchStatus
 import com.example.data.model.SportLeague
+import com.example.data.model.TeamInfo
 import com.example.ui.components.FeaturedLiveHeroCard
-import com.example.ui.components.LeagueFilterRow
 import com.example.ui.components.MatchScoreCard
 import com.example.ui.components.PredictiveBackDecelerateEasing
 import com.example.ui.components.ProgressiveGlassHeader
 import com.example.ui.components.PulsingLiveDot
 import com.example.ui.components.SettingsActionButton
-import com.example.ui.components.leagueIcon
+import com.example.ui.components.TeamLogoBadge
+import com.example.ui.components.contrastOnAccent
+import com.example.ui.components.readableTeamAccent
 import com.example.ui.components.segmentedListItemShape
 import com.example.ui.i18n.appStrings
-import com.example.ui.i18n.localizedDisplayName
-import com.example.ui.i18n.localizedLabel
-import com.example.ui.i18n.localizedShortName
+import com.example.ui.i18n.extraStrings
 import com.example.ui.viewmodel.ScoreboardUiState
+import com.example.ui.viewmodel.TeamPickerUiState
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
-
-private data class HomeMatchStats(
-    val liveCounts: Map<SportLeague, Int>,
-    val totalCounts: Map<SportLeague, Int>
-)
 
 private data class GroupedMatches(
     val live: List<MatchItem>,
@@ -170,20 +171,21 @@ private data class GroupedMatches(
 fun ScoresScreen(
     state: ScoreboardUiState,
     followedMatches: List<FollowedMatch>,
-    onSelectLeague: (SportLeague) -> Unit,
-    onToggleFollowedOnly: () -> Unit,
     onSelectDateOffset: (Int) -> Unit,
     onSearchChange: (String) -> Unit,
     onRefresh: () -> Unit,
     onOpenMatch: (String) -> Unit,
     onToggleFollow: (MatchItem) -> Unit,
-    onOpenNewsLeague: (SportLeague) -> Unit = {},
     unreadAlertCount: Int = 0,
     onOpenSettings: () -> Unit = {},
-    pinnedLeagueIds: List<String> = emptyList(),
     favoriteTeams: List<FavoriteTeam> = emptyList(),
-    onSelectStatusFilter: (MatchStatus?) -> Unit = {},
-    onTogglePinLeague: (SportLeague) -> Unit = {},
+    teamPickerState: TeamPickerUiState = TeamPickerUiState(),
+    onLoadTeamPickerLeague: (SportLeague, Boolean) -> Unit = { _, _ -> },
+    onSearchTeams: (String, Boolean) -> Unit = { _, _ -> },
+    onClearTeamSearch: () -> Unit = {},
+    onToggleFavoriteTeam: (String, String, String, String, String?, String?) -> Unit = { _, _, _, _, _, _ -> },
+    onRemoveFavoriteTeam: (String) -> Unit = {},
+    onOpenFavoriteTeam: (FavoriteTeam) -> Unit = {},
     hideSpoilers: Boolean = false,
     hideOdds: Boolean = false,
     hideFinalScores: Boolean = false,
@@ -194,12 +196,39 @@ fun ScoresScreen(
     val focusManager = LocalFocusManager.current
     val searchBackScope = rememberCoroutineScope()
     val searchBackProgress = remember { Animatable(0f) }
-    val searchMotionScheme = MaterialTheme.motionScheme
+    val motionScheme = MaterialTheme.motionScheme
     val strings = appStrings
+    val extra = extraStrings
     var searchExpanded by remember { mutableStateOf(false) }
-    var showSportsSheet by remember { mutableStateOf(false) }
+    var showTeamPicker by remember { mutableStateOf(false) }
+    var selectedTrackedTeamKey by rememberSaveable { mutableStateOf<String?>(null) }
 
-    PredictiveBackHandler(enabled = searchExpanded && !showSportsSheet) { progressFlow: Flow<BackEventCompat> ->
+    val hasAnyTracking = favoriteTeams.isNotEmpty() || followedMatches.isNotEmpty()
+    val followedIds = remember(followedMatches) { followedMatches.map { it.matchId }.toSet() }
+    val favTeamKeys = remember(favoriteTeams) { favoriteTeams.map { it.teamKey }.toSet() }
+
+    // Clear selected team filter if the user unfollowed that team
+    LaunchedEffect(favTeamKeys) {
+        if (selectedTrackedTeamKey != null && selectedTrackedTeamKey !in favTeamKeys) {
+            selectedTrackedTeamKey = null
+        }
+    }
+
+    // Close search if user removes all tracked teams
+    LaunchedEffect(hasAnyTracking) {
+        if (!hasAnyTracking && searchExpanded) {
+            searchExpanded = false
+            onSearchChange("")
+        }
+    }
+
+    val openTeamPicker: () -> Unit = {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        showTeamPicker = true
+        onLoadTeamPickerLeague(SportLeague.ALL, false)
+    }
+
+    PredictiveBackHandler(enabled = searchExpanded && !showTeamPicker) { progressFlow: Flow<BackEventCompat> ->
         try {
             progressFlow.collect { event ->
                 searchBackProgress.snapTo(event.progress.coerceIn(0f, 1f))
@@ -212,80 +241,57 @@ fun ScoresScreen(
             }
         } catch (e: CancellationException) {
             searchBackScope.launch {
-                searchBackProgress.animateTo(0f, searchMotionScheme.fastSpatialSpec())
+                searchBackProgress.animateTo(0f, motionScheme.fastSpatialSpec())
             }
             throw e
         }
     }
 
-    val followedIds = remember(followedMatches) { followedMatches.map { it.matchId }.toSet() }
-    val pinnedSet = remember(pinnedLeagueIds) { pinnedLeagueIds.toSet() }
-    val favTeamKeys = remember(favoriteTeams) { favoriteTeams.map { it.teamKey }.toSet() }
-    val ambientPrimary = MaterialTheme.colorScheme.primary
-
-    val matchStats by remember(state.matches) {
-        derivedStateOf {
-            val liveMap = mutableMapOf<SportLeague, Int>()
-            val totalMap = mutableMapOf<SportLeague, Int>()
-            var totalLive = 0
-            for (m in state.matches) {
-                totalMap[m.league] = (totalMap[m.league] ?: 0) + 1
-                if (m.status == MatchStatus.LIVE) {
-                    totalLive++
-                    liveMap[m.league] = (liveMap[m.league] ?: 0) + 1
-                }
-            }
-            liveMap[SportLeague.ALL] = totalLive
-            totalMap[SportLeague.ALL] = state.matches.size
-            HomeMatchStats(liveMap, totalMap)
-        }
-    }
-    val liveCounts = matchStats.liveCounts
-    val totalCounts = matchStats.totalCounts
-
-    val baseFilteredMatches by remember(state.matches, state.selectedLeague, state.searchQuery, state.showFollowedOnly, followedIds, favTeamKeys) {
-        derivedStateOf {
-            val q = state.searchQuery.trim().lowercase()
-            val filterByLeague = state.selectedLeague != SportLeague.ALL
+    // Strictly matches belonging to user-selected favorite teams or individually followed matches
+    val allTrackedMatches = remember(state.matches, followedIds, favTeamKeys) {
+        if (favTeamKeys.isEmpty() && followedIds.isEmpty()) {
+            emptyList()
+        } else {
             state.matches.filter { m ->
-                val isFavMatch = "${m.league.id}_${m.awayTeam.id}" in favTeamKeys ||
-                    "${m.league.id}_${m.homeTeam.id}" in favTeamKeys
-                (!state.showFollowedOnly || m.id in followedIds || isFavMatch) &&
-                    (!filterByLeague || m.league == state.selectedLeague) &&
-                    (q.isEmpty() ||
-                        m.homeTeam.shortName.lowercase().contains(q) ||
-                        m.awayTeam.shortName.lowercase().contains(q) ||
-                        m.homeTeam.name.lowercase().contains(q) ||
-                        m.awayTeam.name.lowercase().contains(q) ||
-                        m.league.displayName.lowercase().contains(q) ||
-                        m.league.shortName.lowercase().contains(q))
+                "${m.league.id}_${m.awayTeam.id}" in favTeamKeys ||
+                    "${m.league.id}_${m.homeTeam.id}" in favTeamKeys ||
+                    m.id in followedIds
             }
         }
     }
 
-    val statusCounts = remember(baseFilteredMatches) {
-        var live = 0
-        var upcoming = 0
-        var final = 0
-        for (m in baseFilteredMatches) {
-            when (m.status) {
-                MatchStatus.LIVE -> live++
-                MatchStatus.UPCOMING -> upcoming++
-                MatchStatus.FINAL -> final++
+    val liveTeamKeys = remember(allTrackedMatches) {
+        val set = HashSet<String>()
+        for (m in allTrackedMatches) {
+            if (m.status == MatchStatus.LIVE) {
+                set.add("${m.league.id}_${m.awayTeam.id}")
+                set.add("${m.league.id}_${m.homeTeam.id}")
             }
         }
-        Triple(live, upcoming, final)
+        set
     }
 
-    val filteredMatches by remember(baseFilteredMatches, state.selectedStatusFilter) {
-        derivedStateOf {
-            val sf = state.selectedStatusFilter
-            if (sf == null) baseFilteredMatches
-            else baseFilteredMatches.filter { it.status == sf }
+    val filteredMatches = remember(allTrackedMatches, selectedTrackedTeamKey, state.searchQuery) {
+        val q = state.searchQuery.trim().lowercase()
+        val teamKeyFilter = selectedTrackedTeamKey
+        allTrackedMatches.filter { m ->
+            val matchesTeamFilter = teamKeyFilter == null ||
+                "${m.league.id}_${m.awayTeam.id}" == teamKeyFilter ||
+                "${m.league.id}_${m.homeTeam.id}" == teamKeyFilter
+            val matchesQuery = q.isEmpty() ||
+                m.homeTeam.shortName.lowercase().contains(q) ||
+                m.awayTeam.shortName.lowercase().contains(q) ||
+                m.homeTeam.name.lowercase().contains(q) ||
+                m.awayTeam.name.lowercase().contains(q) ||
+                m.homeTeam.abbreviation.lowercase().contains(q) ||
+                m.awayTeam.abbreviation.lowercase().contains(q) ||
+                m.league.displayName.lowercase().contains(q) ||
+                m.league.shortName.lowercase().contains(q)
+            matchesTeamFilter && matchesQuery
         }
     }
 
-    val grouped = remember(filteredMatches, favTeamKeys) {
+    val grouped = remember(filteredMatches) {
         val live = ArrayList<MatchItem>()
         val upcoming = ArrayList<MatchItem>()
         val final = ArrayList<MatchItem>()
@@ -296,51 +302,34 @@ fun ScoresScreen(
                 MatchStatus.FINAL -> final.add(m)
             }
         }
-        fun sortFavFirst(list: ArrayList<MatchItem>): List<MatchItem> =
-            if (favTeamKeys.isEmpty()) list
-            else list.sortedByDescending { m ->
-                "${m.league.id}_${m.awayTeam.id}" in favTeamKeys ||
-                    "${m.league.id}_${m.homeTeam.id}" in favTeamKeys
-            }
-        GroupedMatches(sortFavFirst(live), sortFavFirst(upcoming), sortFavFirst(final))
+        GroupedMatches(live, upcoming, final)
     }
     val liveList = grouped.live
     val upcomingList = grouped.upcoming
     val finalList = grouped.final
+
     val mainListState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
     val density = LocalDensity.current
     var headerHeightPx by remember { mutableIntStateOf(0) }
     val headerHeightDp = remember(headerHeightPx, density) {
-        if (headerHeightPx > 0) with(density) { headerHeightPx.toDp() } else 112.dp
+        if (headerHeightPx > 0) with(density) { headerHeightPx.toDp() } else 104.dp
     }
     val isScrolled by remember {
         derivedStateOf { mainListState.firstVisibleItemIndex > 0 || mainListState.firstVisibleItemScrollOffset > 12 }
     }
     val showScrollToTop by remember {
-        derivedStateOf { mainListState.firstVisibleItemIndex >= 4 }
+        derivedStateOf { hasAnyTracking && mainListState.firstVisibleItemIndex >= 4 }
     }
-    val showFeaturedCarousel = !state.showFollowedOnly &&
+
+    val showFeaturedCarousel = hasAnyTracking &&
         state.selectedDateOffset == 0 &&
-        (liveList.isNotEmpty() || followedIds.isNotEmpty() || favTeamKeys.isNotEmpty()) &&
-        state.selectedLeague == SportLeague.ALL &&
-        state.selectedStatusFilter == null &&
+        selectedTrackedTeamKey == null &&
         state.searchQuery.isBlank() &&
         !state.isInitialLoading &&
-        filteredMatches.isNotEmpty()
-    val featuredMatches = remember(liveList, upcomingList, finalList, showFeaturedCarousel, followedIds, favTeamKeys, pinnedSet) {
-        if (!showFeaturedCarousel) emptyList()
-        else {
-            val pool = liveList + upcomingList + finalList
-            pool.sortedByDescending { m ->
-                var score = 0
-                if (m.id in followedIds) score += 4
-                if ("${m.league.id}_${m.awayTeam.id}" in favTeamKeys || "${m.league.id}_${m.homeTeam.id}" in favTeamKeys) score += 3
-                if (m.league.id in pinnedSet) score += 2
-                if (m.status == MatchStatus.LIVE) score += 1
-                score
-            }.take(3)
-        }
+        liveList.isNotEmpty()
+    val featuredMatches = remember(liveList, showFeaturedCarousel) {
+        if (!showFeaturedCarousel) emptyList() else liveList.take(3)
     }
     val featuredIds = remember(featuredMatches) { featuredMatches.map { it.id }.toSet() }
     val displayLiveList = remember(liveList, featuredIds) { liveList.filter { it.id !in featuredIds }.distinctBy { it.id } }
@@ -349,323 +338,325 @@ fun ScoresScreen(
         if (hideFinalScores) emptyList() else finalList.filter { it.id !in featuredIds }.distinctBy { it.id }
     }
 
-    LaunchedEffect(state.selectedDateOffset, state.selectedLeague) {
-        if (mainListState.firstVisibleItemIndex > 1) {
+    val selectedTrackedTeam = remember(favoriteTeams, selectedTrackedTeamKey) {
+        favoriteTeams.firstOrNull { it.teamKey == selectedTrackedTeamKey }
+    }
+
+    LaunchedEffect(state.selectedDateOffset, selectedTrackedTeamKey) {
+        if (hasAnyTracking && mainListState.firstVisibleItemIndex > 1) {
             mainListState.animateScrollToItem(0)
         }
     }
 
+    val ambientPrimary = MaterialTheme.colorScheme.primary
+    val ambientTertiary = MaterialTheme.colorScheme.tertiary
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-    ) {
-        val pullRefreshState = rememberPullToRefreshState()
-        PullToRefreshBox(
-            isRefreshing = state.isRefreshing,
-            onRefresh = onRefresh,
-            state = pullRefreshState,
-            indicator = {
-                PullToRefreshDefaults.LoadingIndicator(
-                    state = pullRefreshState,
-                    isRefreshing = state.isRefreshing,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = headerHeightDp + 4.dp)
-                )
-            },
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 760.dp)
-                .align(Alignment.TopCenter)
-        ) {
-            val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-            LazyColumn(
-                state = mainListState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .hazeSource(hazeState),
-                contentPadding = PaddingValues(top = headerHeightDp + 12.dp, bottom = navBarBottom + 98.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                item(key = "date_switcher") {
-                    DateSwitcherStrip(
-                        selectedOffset = state.selectedDateOffset,
-                        onSelect = onSelectDateOffset
+            .drawBehind {
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(ambientPrimary.copy(alpha = 0.08f), Color.Transparent),
+                        center = Offset(size.width * 0.85f, 0f),
+                        radius = size.width * 0.9f
                     )
-                }
+                )
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(ambientTertiary.copy(alpha = 0.06f), Color.Transparent),
+                        center = Offset(size.width * 0.12f, size.height * 0.22f),
+                        radius = size.width * 0.72f
+                    )
+                )
+            }
+    ) {
+        val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-                item(key = "unified_filter_row") {
-                    val filterLocale = LocalLocale.current.platformLocale
-                    val hasCustomFilter = state.selectedStatusFilter != null || state.showFollowedOnly
-                    val filterLabel = when {
-                        state.selectedStatusFilter == MatchStatus.LIVE -> String.format(filterLocale, strings.statusLive, statusCounts.first)
-                        state.selectedStatusFilter == MatchStatus.UPCOMING -> String.format(filterLocale, strings.statusUpcoming, statusCounts.second)
-                        state.selectedStatusFilter == MatchStatus.FINAL -> String.format(filterLocale, strings.statusFinal, statusCounts.third)
-                        state.showFollowedOnly -> strings.followedChipPrefix
-                        else -> null
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 16.dp, top = 2.dp, bottom = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        val toggleInteraction = remember { MutableInteractionSource() }
-                        val togglePressed by toggleInteraction.collectIsPressedAsState()
-                        val toggleScale by animateFloatAsState(
-                            targetValue = if (togglePressed) 0.91f else 1f,
-                            animationSpec = searchMotionScheme.fastSpatialSpec(),
-                            label = "sports_toggle_scale"
-                        )
-                        val toggleIconRotation by animateFloatAsState(
-                            targetValue = if (showSportsSheet) 90f else 0f,
-                            animationSpec = searchMotionScheme.fastSpatialSpec(),
-                            label = "sports_toggle_icon_rot"
-                        )
-                        val toggleBg by animateColorAsState(
-                            targetValue = if (hasCustomFilter || showSportsSheet) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerHigh
-                            },
-                            animationSpec = searchMotionScheme.fastEffectsSpec(),
-                            label = "sports_toggle_bg"
-                        )
-                        val toggleFg by animateColorAsState(
-                            targetValue = if (hasCustomFilter || showSportsSheet) {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            animationSpec = searchMotionScheme.fastEffectsSpec(),
-                            label = "sports_toggle_fg"
-                        )
-                        Box(
-                            contentAlignment = Alignment.Center,
+        AnimatedContent(
+            targetState = hasAnyTracking,
+            transitionSpec = {
+                (scaleIn(motionScheme.defaultSpatialSpec(), initialScale = 0.94f) + fadeIn(motionScheme.defaultEffectsSpec()))
+                    .togetherWith(scaleOut(motionScheme.fastSpatialSpec(), targetScale = 0.96f) + fadeOut(motionScheme.fastEffectsSpec()))
+            },
+            label = "home_tracking_mode",
+            modifier = Modifier.fillMaxSize()
+        ) { trackingActive ->
+            if (!trackingActive) {
+                EmptyTrackingHomeState(
+                    title = extra.homeEmptyTitle,
+                    subtitle = extra.homeEmptySubtitle,
+                    buttonLabel = extra.homeEmptyAddBtn,
+                    addTeamCd = extra.homeAddTeamCd,
+                    topPadding = headerHeightDp,
+                    bottomPadding = navBarBottom + 96.dp,
+                    onAddClick = openTeamPicker
+                )
+            } else {
+                val pullRefreshState = rememberPullToRefreshState()
+                PullToRefreshBox(
+                    isRefreshing = state.isRefreshing,
+                    onRefresh = onRefresh,
+                    state = pullRefreshState,
+                    indicator = {
+                        PullToRefreshDefaults.LoadingIndicator(
+                            state = pullRefreshState,
+                            isRefreshing = state.isRefreshing,
                             modifier = Modifier
-                                .height(48.dp)
-                                .graphicsLayer {
-                                    scaleX = toggleScale
-                                    scaleY = toggleScale
-                                }
-                                .clip(CircleShape)
-                                .clickable(
-                                    interactionSource = toggleInteraction,
-                                    indication = null,
-                                    onClick = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        showSportsSheet = true
-                                    }
-                                )
-                                .testTag("scores_sports_sheet_toggle")
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = toggleBg,
-                                modifier = Modifier
-                                    .height(32.dp)
-                                    .animateContentSize(animationSpec = searchMotionScheme.fastSpatialSpec())
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                    modifier = Modifier.padding(horizontal = if (filterLabel != null) 12.dp else 10.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Tune,
-                                        contentDescription = strings.allSportsAndLeagues,
-                                        tint = toggleFg,
-                                        modifier = Modifier
-                                            .size(17.dp)
-                                            .graphicsLayer { rotationZ = toggleIconRotation }
+                                .align(Alignment.TopCenter)
+                                .padding(top = headerHeightDp + 4.dp)
+                        )
+                    },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .widthIn(max = 760.dp)
+                        .align(Alignment.TopCenter)
+                ) {
+                    LazyColumn(
+                        state = mainListState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .hazeSource(hazeState),
+                        contentPadding = PaddingValues(top = headerHeightDp + 10.dp, bottom = navBarBottom + 98.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        item(key = "date_switcher") {
+                            DateSwitcherStrip(
+                                selectedOffset = state.selectedDateOffset,
+                                onSelect = onSelectDateOffset
+                            )
+                        }
+
+                        item(key = "tracked_teams_strip") {
+                            TrackedTeamsFilterStrip(
+                                favoriteTeams = favoriteTeams,
+                                selectedTeamKey = selectedTrackedTeamKey,
+                                liveTeamKeys = liveTeamKeys,
+                                allLabel = extra.homeAllTracked,
+                                addCd = extra.homeAddTeamCd,
+                                onSelectTeam = { key ->
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    selectedTrackedTeamKey = if (selectedTrackedTeamKey == key) null else key
+                                },
+                                onSelectAll = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    selectedTrackedTeamKey = null
+                                },
+                                onAddTeamClick = openTeamPicker
+                            )
+                        }
+
+                        if (featuredMatches.isNotEmpty()) {
+                            item(key = "featured_carousel", contentType = "featured_carousel") {
+                                val carouselState = rememberCarouselState { featuredMatches.size }
+                                HorizontalCenteredHeroCarousel(
+                                    state = carouselState,
+                                    preferredItemWidth = 324.dp,
+                                    itemSpacing = 12.dp,
+                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 6.dp, bottom = 14.dp)
+                                ) { index ->
+                                    val heroMatch = featuredMatches[index]
+                                    FeaturedLiveHeroCard(
+                                        match = heroMatch,
+                                        isFollowed = heroMatch.id in followedIds,
+                                        onWatchClick = { onOpenMatch(heroMatch.id) },
+                                        onToggleFollow = { onToggleFollow(heroMatch) },
+                                        applyHorizontalPadding = false,
+                                        hideSpoilers = hideSpoilers,
+                                        modifier = Modifier.maskClip(RoundedCornerShape(28.dp))
                                     )
-                                    if (filterLabel != null) {
-                                        Text(
-                                            text = filterLabel,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.Bold,
-                                            color = toggleFg,
-                                            maxLines = 2
+                                }
+                            }
+                        }
+
+                        when {
+                            state.isInitialLoading && state.matches.isEmpty() -> {
+                                item(key = "skeleton_loading") {
+                                    MatchCardSkeletonList(
+                                        hint = String.format(
+                                            LocalLocale.current.platformLocale,
+                                            strings.syncingSportsFormat,
+                                            favoriteTeams.size.coerceAtLeast(1)
+                                        )
+                                    )
+                                }
+                            }
+
+                            state.errorMessage != null && state.matches.isEmpty() -> {
+                                item(key = "error_state") {
+                                    EmptyOrErrorBlock(
+                                        icon = Icons.Rounded.WifiOff,
+                                        title = strings.cannotFetchScores,
+                                        subtitle = state.errorMessage,
+                                        buttonLabel = strings.retry,
+                                        onAction = onRefresh
+                                    )
+                                }
+                            }
+
+                            filteredMatches.isEmpty() -> {
+                                item(key = "tracked_empty_on_date") {
+                                    val locale = LocalLocale.current.platformLocale
+                                    val hasSearch = state.searchQuery.isNotBlank()
+                                    val scheduleTarget = selectedTrackedTeam ?: favoriteTeams.firstOrNull()
+                                    TrackedEmptyForDateCard(
+                                        title = when {
+                                            hasSearch -> strings.noMatchingMatches
+                                            selectedTrackedTeam != null -> String.format(
+                                                locale,
+                                                extra.homeNoGamesForTeamFormat,
+                                                selectedTrackedTeam.name
+                                            )
+                                            else -> extra.homeNoGamesOnDateTitle
+                                        },
+                                        subtitle = if (hasSearch) {
+                                            strings.tryOtherFilterHint
+                                        } else {
+                                            extra.homeNoGamesOnDateSubtitle
+                                        },
+                                        primaryLabel = when {
+                                            hasSearch -> strings.clear
+                                            scheduleTarget != null -> extra.homeViewSchedule
+                                            state.selectedDateOffset != 0 -> strings.backToToday
+                                            else -> extra.homeEmptyAddBtn
+                                        },
+                                        onPrimary = {
+                                            when {
+                                                hasSearch -> onSearchChange("")
+                                                scheduleTarget != null -> onOpenFavoriteTeam(scheduleTarget)
+                                                state.selectedDateOffset != 0 -> onSelectDateOffset(0)
+                                                else -> openTeamPicker()
+                                            }
+                                        },
+                                        secondaryLabel = when {
+                                            !hasSearch && selectedTrackedTeam != null && favoriteTeams.size > 1 -> extra.homeClearTeamFilter
+                                            !hasSearch && state.selectedDateOffset != 0 -> strings.backToToday
+                                            !hasSearch -> extra.homeEmptyAddBtn
+                                            else -> null
+                                        },
+                                        onSecondary = {
+                                            when {
+                                                selectedTrackedTeam != null && favoriteTeams.size > 1 -> selectedTrackedTeamKey = null
+                                                state.selectedDateOffset != 0 -> onSelectDateOffset(0)
+                                                else -> openTeamPicker()
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+
+                            else -> {
+                                if (displayLiveList.isNotEmpty()) {
+                                    item(key = "header_live", contentType = "section_header") {
+                                        SectionLabelHeader(
+                                            title = strings.sectionLive,
+                                            badge = "${displayLiveList.size}",
+                                            isLive = true,
+                                            modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
+                                        )
+                                    }
+                                    itemsIndexed(
+                                        displayLiveList,
+                                        key = { _, m -> m.id },
+                                        contentType = { _, _ -> "match_card" }
+                                    ) { idx, match ->
+                                        MatchScoreCard(
+                                            match = match,
+                                            isFollowed = match.id in followedIds,
+                                            onClick = { onOpenMatch(match.id) },
+                                            onToggleFollow = { onToggleFollow(match) },
+                                            shape = segmentedListItemShape(idx, displayLiveList.size),
+                                            favoriteTeamKeys = favTeamKeys,
+                                            hideSpoilers = hideSpoilers,
+                                            hideOdds = hideOdds,
+                                            modifier = Modifier
+                                                .padding(horizontal = 16.dp)
+                                                .animateItem(
+                                                    fadeInSpec = motionScheme.fastEffectsSpec(),
+                                                    fadeOutSpec = motionScheme.fastEffectsSpec(),
+                                                    placementSpec = motionScheme.defaultSpatialSpec()
+                                                )
+                                        )
+                                    }
+                                }
+
+                                if (displayUpcomingList.isNotEmpty()) {
+                                    item(key = "header_upcoming", contentType = "section_header") {
+                                        SectionLabelHeader(
+                                            title = strings.sectionUpcoming,
+                                            badge = "${displayUpcomingList.size}",
+                                            isLive = false,
+                                            modifier = Modifier.padding(
+                                                top = if (displayLiveList.isNotEmpty()) 20.dp else 8.dp,
+                                                bottom = 4.dp
+                                            )
+                                        )
+                                    }
+                                    itemsIndexed(
+                                        displayUpcomingList,
+                                        key = { _, m -> m.id },
+                                        contentType = { _, _ -> "match_card" }
+                                    ) { idx, match ->
+                                        MatchScoreCard(
+                                            match = match,
+                                            isFollowed = match.id in followedIds,
+                                            onClick = { onOpenMatch(match.id) },
+                                            onToggleFollow = { onToggleFollow(match) },
+                                            shape = segmentedListItemShape(idx, displayUpcomingList.size),
+                                            favoriteTeamKeys = favTeamKeys,
+                                            hideSpoilers = hideSpoilers,
+                                            hideOdds = hideOdds,
+                                            modifier = Modifier
+                                                .padding(horizontal = 16.dp)
+                                                .animateItem(
+                                                    fadeInSpec = motionScheme.fastEffectsSpec(),
+                                                    fadeOutSpec = motionScheme.fastEffectsSpec(),
+                                                    placementSpec = motionScheme.defaultSpatialSpec()
+                                                )
+                                        )
+                                    }
+                                }
+
+                                if (displayFinalList.isNotEmpty()) {
+                                    item(key = "header_final", contentType = "section_header") {
+                                        SectionLabelHeader(
+                                            title = strings.sectionFinal,
+                                            badge = "${displayFinalList.size}",
+                                            isLive = false,
+                                            modifier = Modifier.padding(
+                                                top = if (displayLiveList.isNotEmpty() || displayUpcomingList.isNotEmpty()) 20.dp else 8.dp,
+                                                bottom = 4.dp
+                                            )
+                                        )
+                                    }
+                                    itemsIndexed(
+                                        displayFinalList,
+                                        key = { _, m -> m.id },
+                                        contentType = { _, _ -> "match_card" }
+                                    ) { idx, match ->
+                                        MatchScoreCard(
+                                            match = match,
+                                            isFollowed = match.id in followedIds,
+                                            onClick = { onOpenMatch(match.id) },
+                                            onToggleFollow = { onToggleFollow(match) },
+                                            shape = segmentedListItemShape(idx, displayFinalList.size),
+                                            favoriteTeamKeys = favTeamKeys,
+                                            hideSpoilers = hideSpoilers,
+                                            hideOdds = hideOdds,
+                                            modifier = Modifier
+                                                .padding(horizontal = 16.dp)
+                                                .animateItem(
+                                                    fadeInSpec = motionScheme.fastEffectsSpec(),
+                                                    fadeOutSpec = motionScheme.fastEffectsSpec(),
+                                                    placementSpec = motionScheme.defaultSpatialSpec()
+                                                )
                                         )
                                     }
                                 }
                             }
-                        }
-                        LeagueFilterRow(
-                            selectedLeague = state.selectedLeague,
-                            liveCounts = liveCounts,
-                            leagues = SportLeague.scoreboardFilterEntries,
-                            totalCounts = totalCounts,
-                            onSelect = onSelectLeague,
-                            pinnedLeagueIds = pinnedSet,
-                            showFollowedChip = state.showFollowedOnly,
-                            followedSelected = state.showFollowedOnly,
-                            followedCount = followedIds.size + favTeamKeys.size,
-                            onToggleFollowedOnly = onToggleFollowedOnly,
-                            contentPadding = PaddingValues(start = 8.dp, end = 16.dp),
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-
-                if (featuredMatches.isNotEmpty()) {
-                    item(key = "featured_carousel", contentType = "featured_carousel") {
-                        Column {
-                        val carouselState = rememberCarouselState { featuredMatches.size }
-                        HorizontalCenteredHeroCarousel(
-                            state = carouselState,
-                            preferredItemWidth = 324.dp,
-                            itemSpacing = 12.dp,
-                            contentPadding = PaddingValues(horizontal = 16.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 6.dp, bottom = 14.dp)
-                        ) { index ->
-                            val heroMatch = featuredMatches[index]
-                            FeaturedLiveHeroCard(
-                                match = heroMatch,
-                                isFollowed = heroMatch.id in followedIds,
-                                onWatchClick = { onOpenMatch(heroMatch.id) },
-                                onToggleFollow = { onToggleFollow(heroMatch) },
-                                applyHorizontalPadding = false,
-                                hideSpoilers = hideSpoilers,
-                                modifier = Modifier.maskClip(RoundedCornerShape(28.dp))
-                            )
-                        }
-                        }
-                    }
-                }
-
-                if (state.isInitialLoading && state.matches.isEmpty()) {
-                    item(key = "skeleton_loading") {
-                        MatchCardSkeletonList(
-                            hint = String.format(LocalLocale.current.platformLocale, strings.syncingSportsFormat, SportLeague.activeCategories.size)
-                        )
-                    }
-                } else if (state.errorMessage != null && state.matches.isEmpty()) {
-                    item(key = "error_state") {
-                        EmptyOrErrorBlock(
-                            icon = Icons.Rounded.WifiOff,
-                            title = strings.cannotFetchScores,
-                            subtitle = state.errorMessage,
-                            buttonLabel = strings.retry,
-                            onAction = onRefresh,
-                            useIllustration = false
-                        )
-                    }
-                } else if (filteredMatches.isEmpty()) {
-                    val hasSubFilter = state.showFollowedOnly ||
-                        state.selectedLeague != SportLeague.ALL ||
-                        state.selectedStatusFilter != null ||
-                        state.searchQuery.isNotBlank()
-                    item(key = "empty_state") {
-                        val emptyLocale = LocalLocale.current.platformLocale
-                        EmptyOrErrorBlock(
-                            icon = Icons.Rounded.SportsScore,
-                            title = if (state.showFollowedOnly) {
-                                strings.noFollowedMatches
-                            } else if (state.selectedLeague != SportLeague.ALL) {
-                                String.format(emptyLocale, strings.noLeagueMatchesFormat, state.selectedLeague.localizedDisplayName(strings.language))
-                            } else {
-                                strings.noMatchingMatches
-                            },
-                            subtitle = if (state.showFollowedOnly) {
-                                strings.followBellHint
-                            } else if (state.selectedLeague != SportLeague.ALL) {
-                                strings.offseasonHint
-                            } else {
-                                strings.tryOtherFilterHint
-                            },
-                            buttonLabel = if (!hasSubFilter && state.selectedDateOffset != 0) strings.backToToday else strings.showAll,
-                            onAction = {
-                                if (!hasSubFilter && state.selectedDateOffset != 0) {
-                                    onSelectDateOffset(0)
-                                } else {
-                                    if (state.showFollowedOnly) onToggleFollowedOnly()
-                                    if (state.selectedStatusFilter != null) onSelectStatusFilter(null)
-                                    onSelectLeague(SportLeague.ALL)
-                                    onSearchChange("")
-                                }
-                            }
-                        )
-                    }
-                } else {
-                    if (displayLiveList.isNotEmpty()) {
-                        item(key = "header_live", contentType = "section_header") {
-                            SectionLabelHeader(
-                                title = strings.sectionLive,
-                                badge = "${displayLiveList.size}",
-                                isLive = true,
-                                modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
-                            )
-                        }
-                        itemsIndexed(displayLiveList, key = { _, m -> m.id }, contentType = { _, _ -> "match_card" }) { idx, match ->
-                            MatchScoreCard(
-                                match = match,
-                                isFollowed = match.id in followedIds,
-                                onClick = { onOpenMatch(match.id) },
-                                onToggleFollow = { onToggleFollow(match) },
-                                shape = segmentedListItemShape(idx, displayLiveList.size),
-                                favoriteTeamKeys = favTeamKeys,
-                                hideSpoilers = hideSpoilers,
-                                hideOdds = hideOdds,
-                                modifier = Modifier
-                                    .padding(horizontal = 16.dp)
-                                    .animateItem(fadeInSpec = MaterialTheme.motionScheme.fastEffectsSpec(), fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec(), placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec())
-                            )
-                        }
-                    }
-
-                    if (displayUpcomingList.isNotEmpty()) {
-                        item(key = "header_upcoming", contentType = "section_header") {
-                            SectionLabelHeader(
-                                title = strings.sectionUpcoming,
-                                badge = "${displayUpcomingList.size}",
-                                isLive = false,
-                                modifier = Modifier.padding(top = if (displayLiveList.isNotEmpty()) 20.dp else 8.dp, bottom = 4.dp)
-                            )
-                        }
-                        itemsIndexed(displayUpcomingList, key = { _, m -> m.id }, contentType = { _, _ -> "match_card" }) { idx, match ->
-                            MatchScoreCard(
-                                match = match,
-                                isFollowed = match.id in followedIds,
-                                onClick = { onOpenMatch(match.id) },
-                                onToggleFollow = { onToggleFollow(match) },
-                                shape = segmentedListItemShape(idx, displayUpcomingList.size),
-                                favoriteTeamKeys = favTeamKeys,
-                                hideSpoilers = hideSpoilers,
-                                hideOdds = hideOdds,
-                                modifier = Modifier
-                                    .padding(horizontal = 16.dp)
-                                    .animateItem(fadeInSpec = MaterialTheme.motionScheme.fastEffectsSpec(), fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec(), placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec())
-                            )
-                        }
-                    }
-
-                    if (displayFinalList.isNotEmpty()) {
-                        item(key = "header_final", contentType = "section_header") {
-                            SectionLabelHeader(
-                                title = strings.sectionFinal,
-                                badge = "${displayFinalList.size}",
-                                isLive = false,
-                                modifier = Modifier.padding(top = if (displayLiveList.isNotEmpty() || displayUpcomingList.isNotEmpty()) 20.dp else 8.dp, bottom = 4.dp)
-                            )
-                        }
-                        itemsIndexed(displayFinalList, key = { _, m -> m.id }, contentType = { _, _ -> "match_card" }) { idx, match ->
-                            MatchScoreCard(
-                                match = match,
-                                isFollowed = match.id in followedIds,
-                                onClick = { onOpenMatch(match.id) },
-                                onToggleFollow = { onToggleFollow(match) },
-                                shape = segmentedListItemShape(idx, displayFinalList.size),
-                                favoriteTeamKeys = favTeamKeys,
-                                hideSpoilers = hideSpoilers,
-                                hideOdds = hideOdds,
-                                modifier = Modifier
-                                    .padding(horizontal = 16.dp)
-                                    .animateItem(fadeInSpec = MaterialTheme.motionScheme.fastEffectsSpec(), fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec(), placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec())
-                            )
                         }
                     }
                 }
@@ -675,7 +666,7 @@ fun ScoresScreen(
         // Progressive Frosted-Glass Floating Masthead
         ProgressiveGlassHeader(
             hazeState = hazeState,
-            isScrolled = isScrolled || searchExpanded,
+            isScrolled = hasAnyTracking && (isScrolled || searchExpanded),
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .onSizeChanged { headerHeightPx = it.height }
@@ -705,11 +696,14 @@ fun ScoresScreen(
                         overflow = TextOverflow.Visible,
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
-                            .clickable {
+                            .clickable(enabled = hasAnyTracking) {
                                 coroutineScope.launch { mainListState.animateScrollToItem(0) }
                             }
                     )
                     val mastheadLocale = LocalLocale.current.platformLocale
+                    val trackedLive = remember(hasAnyTracking, allTrackedMatches) {
+                        if (hasAnyTracking) allTrackedMatches.count { it.status == MatchStatus.LIVE } else 0
+                    }
                     val dateLabel = remember(state.selectedDateOffset, strings, mastheadLocale) {
                         when (state.selectedDateOffset) {
                             -1 -> strings.yesterday
@@ -723,55 +717,123 @@ fun ScoresScreen(
                             }
                         }
                     }
-                    val liveCount = liveList.size
-                    val summaryText = listOfNotNull(
+                    val summaryText = remember(
+                        hasAnyTracking,
+                        extra.homeEmptyHint,
                         dateLabel,
-                        if (liveCount > 0) String.format(mastheadLocale, strings.statusLive, liveCount) else null
-                    ).joinToString(" · ")
+                        favoriteTeams.size,
+                        extra.homeTrackedCountFormat,
+                        trackedLive,
+                        strings.statusLive,
+                        mastheadLocale
+                    ) {
+                        if (!hasAnyTracking) {
+                            extra.homeEmptyHint
+                        } else {
+                            listOfNotNull(
+                                dateLabel,
+                                if (favoriteTeams.isNotEmpty()) String.format(mastheadLocale, extra.homeTrackedCountFormat, favoriteTeams.size) else null,
+                                if (trackedLive > 0) String.format(mastheadLocale, strings.statusLive, trackedLive) else null
+                            ).joinToString(" · ")
+                        }
+                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .clickable(onClickLabel = strings.refresh) {
+                            .clickable(enabled = hasAnyTracking, onClickLabel = strings.refresh) {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 onRefresh()
                             }
                             .padding(vertical = 2.dp)
                             .testTag("scores_refresh_button")
                     ) {
-                        if (liveCount > 0) {
+                        AnimatedVisibility(
+                            visible = trackedLive > 0,
+                            enter = scaleIn(motionScheme.fastSpatialSpec()) + fadeIn(motionScheme.fastEffectsSpec()),
+                            exit = scaleOut(motionScheme.fastSpatialSpec()) + fadeOut(motionScheme.fastEffectsSpec())
+                        ) {
                             PulsingLiveDot(size = 5.dp)
                         }
-                        Text(
-                            text = summaryText,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
-                            maxLines = 2,
-                            overflow = TextOverflow.Visible
-                        )
+                        AnimatedContent(
+                            targetState = summaryText,
+                            transitionSpec = {
+                                (slideInVertically(motionScheme.fastSpatialSpec()) { it / 3 } + fadeIn(motionScheme.fastEffectsSpec()))
+                                    .togetherWith(slideOutVertically(motionScheme.fastSpatialSpec()) { -it / 3 } + fadeOut(motionScheme.fastEffectsSpec()))
+                                    .using(SizeTransform(clip = false))
+                            },
+                            label = "masthead_summary"
+                        ) { text ->
+                            Text(
+                                text = text,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Visible
+                            )
+                        }
                     }
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    FilledTonalIconButton(
-                        onClick = {
-                            val next = !searchExpanded
-                            searchExpanded = next
-                            if (!next) onSearchChange("")
-                        },
-                        modifier = Modifier.testTag("scores_search_toggle")
+                    AnimatedVisibility(
+                        visible = hasAnyTracking,
+                        enter = scaleIn(motionScheme.fastSpatialSpec()) + fadeIn(motionScheme.fastEffectsSpec()),
+                        exit = scaleOut(motionScheme.fastSpatialSpec()) + fadeOut(motionScheme.fastEffectsSpec())
                     ) {
-                        Icon(
-                            imageVector = if (searchExpanded) Icons.Rounded.Close else Icons.Rounded.Search,
-                            contentDescription = strings.searchCd,
-                            tint = if (searchExpanded) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.size(21.dp)
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            FilledTonalIconButton(
+                                onClick = {
+                                    val next = !searchExpanded
+                                    searchExpanded = next
+                                    if (!next) onSearchChange("")
+                                },
+                                modifier = Modifier.testTag("scores_search_toggle")
+                            ) {
+                                val searchIconRot by animateFloatAsState(
+                                    targetValue = if (searchExpanded) 90f else 0f,
+                                    animationSpec = motionScheme.fastSpatialSpec(),
+                                    label = "search_toggle_rot"
+                                )
+                                val searchIconTint by animateColorAsState(
+                                    targetValue = if (searchExpanded) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    animationSpec = motionScheme.fastEffectsSpec(),
+                                    label = "search_toggle_tint"
+                                )
+                                AnimatedContent(
+                                    targetState = searchExpanded,
+                                    transitionSpec = {
+                                        (scaleIn(motionScheme.fastSpatialSpec(), initialScale = 0.7f) + fadeIn(motionScheme.fastEffectsSpec()))
+                                            .togetherWith(scaleOut(motionScheme.fastSpatialSpec(), targetScale = 0.7f) + fadeOut(motionScheme.fastEffectsSpec()))
+                                    },
+                                    label = "search_toggle_icon",
+                                    modifier = Modifier.graphicsLayer { rotationZ = searchIconRot }
+                                ) { expanded ->
+                                    Icon(
+                                        imageVector = if (expanded) Icons.Rounded.Close else Icons.Rounded.Search,
+                                        contentDescription = strings.searchCd,
+                                        tint = searchIconTint,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                }
+                            }
+                            FilledTonalIconButton(
+                                onClick = openTeamPicker,
+                                modifier = Modifier.testTag("home_add_team_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = extra.homeAddTeamCd,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
                     }
                     SettingsActionButton(
                         unreadCount = unreadAlertCount,
@@ -782,9 +844,9 @@ fun ScoresScreen(
             }
 
             AnimatedVisibility(
-                visible = searchExpanded,
-                enter = expandVertically(searchMotionScheme.defaultSpatialSpec()) + fadeIn(searchMotionScheme.defaultEffectsSpec()),
-                exit = shrinkVertically(searchMotionScheme.fastSpatialSpec()) + fadeOut(searchMotionScheme.fastEffectsSpec())
+                visible = hasAnyTracking && searchExpanded,
+                enter = expandVertically(motionScheme.defaultSpatialSpec()) + fadeIn(motionScheme.defaultEffectsSpec()),
+                exit = shrinkVertically(motionScheme.fastSpatialSpec()) + fadeOut(motionScheme.fastEffectsSpec())
             ) {
                 val focusRequester = remember { FocusRequester() }
                 LaunchedEffect(Unit) {
@@ -834,12 +896,11 @@ fun ScoresScreen(
             }
         }
 
-        // Floating Back-to-Top pill for quick navigation through long match slates
-        val scrollTopBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 92.dp
+        val scrollTopBottomPadding = navBarBottom + 92.dp
         AnimatedVisibility(
             visible = showScrollToTop && !searchExpanded,
-            enter = scaleIn(searchMotionScheme.fastSpatialSpec()) + fadeIn(searchMotionScheme.fastEffectsSpec()),
-            exit = scaleOut(searchMotionScheme.fastSpatialSpec()) + fadeOut(searchMotionScheme.fastEffectsSpec()),
+            enter = scaleIn(motionScheme.fastSpatialSpec()) + fadeIn(motionScheme.fastEffectsSpec()),
+            exit = scaleOut(motionScheme.fastSpatialSpec()) + fadeOut(motionScheme.fastEffectsSpec()),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(end = 18.dp, bottom = scrollTopBottomPadding)
@@ -869,25 +930,471 @@ fun ScoresScreen(
         }
     }
 
-    if (showSportsSheet) {
-        AllSportsSheet(
-            totalMatchCount = state.matches.size,
-            baseFilteredCount = baseFilteredMatches.size,
-            selectedLeague = state.selectedLeague,
-            selectedStatusFilter = state.selectedStatusFilter,
-            showFollowedOnly = state.showFollowedOnly,
-            followedCount = followedIds.size + favTeamKeys.size,
-            statusCounts = statusCounts,
-            liveCounts = liveCounts,
-            totalCounts = totalCounts,
-            pinnedSet = pinnedSet,
-            onDismiss = { showSportsSheet = false },
-            onSelectLeague = onSelectLeague,
-            onOpenNewsLeague = onOpenNewsLeague,
-            onSelectStatusFilter = onSelectStatusFilter,
-            onToggleFollowedOnly = onToggleFollowedOnly,
-            onTogglePinLeague = onTogglePinLeague
+    if (showTeamPicker) {
+        TeamPickerSheet(
+            pickerState = teamPickerState,
+            matches = state.matches,
+            favoriteTeams = favoriteTeams,
+            onPreloadTeams = { force -> onLoadTeamPickerLeague(SportLeague.ALL, force) },
+            onSearchQueryChange = onSearchTeams,
+            onClearSearch = onClearTeamSearch,
+            onToggleFavoriteTeam = onToggleFavoriteTeam,
+            onRemoveFavoriteTeam = onRemoveFavoriteTeam,
+            onPreviewTeamSchedule = { fav ->
+                showTeamPicker = false
+                onClearTeamSearch()
+                onOpenFavoriteTeam(fav)
+            },
+            onDismiss = { showTeamPicker = false }
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun EmptyTrackingHomeState(
+    title: String,
+    subtitle: String,
+    buttonLabel: String,
+    addTeamCd: String,
+    topPadding: androidx.compose.ui.unit.Dp,
+    bottomPadding: androidx.compose.ui.unit.Dp,
+    onAddClick: () -> Unit
+) {
+    val motion = MaterialTheme.motionScheme
+    val primary = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.secondary
+    val tertiary = MaterialTheme.colorScheme.tertiary
+    val primaryContainer = MaterialTheme.colorScheme.primaryContainer
+    val onPrimary = MaterialTheme.colorScheme.onPrimary
+
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressScale = animateFloatAsState(
+        targetValue = if (pressed) 0.90f else 1f,
+        animationSpec = motion.fastSpatialSpec(),
+        label = "empty_plus_press_scale"
+    )
+    val pulseTransition = rememberInfiniteTransition(label = "empty_plus_halo")
+    val haloScale = pulseTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.24f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "empty_plus_halo_scale"
+    )
+    val haloAlpha = pulseTransition.animateFloat(
+        initialValue = 0.28f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "empty_plus_halo_alpha"
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(top = topPadding, bottom = bottomPadding, start = 28.dp, end = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(204.dp)
+                .drawBehind {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(primary.copy(alpha = 0.14f), Color.Transparent)
+                        ),
+                        radius = size.minDimension * 0.5f
+                    )
+                }
+        ) {
+            val orbitOffsets = listOf(
+                Triple(Icons.Rounded.SportsBasketball, -64.dp, -46.dp),
+                Triple(Icons.Rounded.SportsSoccer, 64.dp, -46.dp),
+                Triple(Icons.Rounded.SportsBaseball, -64.dp, 46.dp),
+                Triple(Icons.Rounded.SportsFootball, 64.dp, 46.dp)
+            )
+            orbitOffsets.forEachIndexed { idx, (icon, xOff, yOff) ->
+                val tint = when (idx % 3) {
+                    0 -> primary
+                    1 -> secondary
+                    else -> tertiary
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    tonalElevation = 2.dp,
+                    modifier = Modifier
+                        .graphicsLayer {
+                            translationX = xOff.toPx()
+                            translationY = yOff.toPx()
+                        }
+                        .size(34.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = tint,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(104.dp)
+                    .graphicsLayer {
+                        val s = haloScale.value
+                        scaleX = s
+                        scaleY = s
+                        alpha = haloAlpha.value
+                    }
+                    .clip(CircleShape)
+                    .background(primary)
+            )
+            Box(
+                modifier = Modifier
+                    .size(112.dp)
+                    .clip(CircleShape)
+                    .background(primaryContainer.copy(alpha = 0.55f))
+            )
+            Surface(
+                shape = CircleShape,
+                color = primary,
+                shadowElevation = 8.dp,
+                modifier = Modifier
+                    .size(84.dp)
+                    .graphicsLayer {
+                        val s = pressScale.value
+                        scaleX = s
+                        scaleY = s
+                    }
+                    .clip(CircleShape)
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = androidx.compose.material3.ripple(),
+                        onClickLabel = addTeamCd,
+                        onClick = onAddClick
+                    )
+                    .testTag("home_empty_add_team_button")
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = addTeamCd,
+                        tint = onPrimary,
+                        modifier = Modifier.size(40.dp)
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        Text(
+            text = title,
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.ExtraBold,
+            color = MaterialTheme.colorScheme.onBackground,
+            textAlign = TextAlign.Center
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.widthIn(max = 320.dp)
+        )
+
+        Spacer(modifier = Modifier.height(24.dp))
+
+        FilledTonalButton(
+            onClick = onAddClick,
+            shapes = ButtonDefaults.shapes(),
+            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
+            modifier = Modifier
+                .heightIn(min = 50.dp)
+                .testTag("home_empty_add_team_pill")
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Add,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = buttonLabel,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun TrackedTeamsFilterStrip(
+    favoriteTeams: List<FavoriteTeam>,
+    selectedTeamKey: String?,
+    liveTeamKeys: Set<String>,
+    allLabel: String,
+    addCd: String,
+    onSelectTeam: (String) -> Unit,
+    onSelectAll: () -> Unit,
+    onAddTeamClick: () -> Unit
+) {
+    val motion = MaterialTheme.motionScheme
+    val primary = MaterialTheme.colorScheme.primary
+    val outlineVariant = MaterialTheme.colorScheme.outlineVariant
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        item(key = "add_team_chip") {
+            Surface(
+                onClick = onAddTeamClick,
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .size(48.dp)
+                    .testTag("home_strip_add_team_button")
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = addCd,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+        }
+
+        if (favoriteTeams.size > 1) {
+            item(key = "all_tracked_chip") {
+                val selected = selectedTeamKey == null
+                val bg by animateColorAsState(
+                    targetValue = if (selected) primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    animationSpec = motion.fastEffectsSpec(),
+                    label = "tracked_all_bg"
+                )
+                val fg by animateColorAsState(
+                    targetValue = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    animationSpec = motion.fastEffectsSpec(),
+                    label = "tracked_all_fg"
+                )
+                Surface(
+                    onClick = onSelectAll,
+                    shape = CircleShape,
+                    color = bg,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .heightIn(min = 48.dp)
+                        .testTag("home_tracked_all_chip")
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = allLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                            color = fg,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+
+        if (favoriteTeams.isNotEmpty()) {
+            item(key = "strip_divider") {
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 2.dp)
+                        .size(width = 1.dp, height = 22.dp)
+                        .clip(CircleShape)
+                        .background(outlineVariant.copy(alpha = 0.45f))
+                )
+            }
+        }
+
+        items(favoriteTeams, key = { it.teamKey }) { team ->
+            val selected = selectedTeamKey == team.teamKey
+            val isLiveNow = team.teamKey in liveTeamKeys
+            val teamAccent = readableTeamAccent(team.colorHex, primary)
+            val bg by animateColorAsState(
+                targetValue = if (selected) teamAccent else MaterialTheme.colorScheme.surfaceContainerHigh,
+                animationSpec = motion.fastEffectsSpec(),
+                label = "tracked_team_bg"
+            )
+            val fg by animateColorAsState(
+                targetValue = if (selected) contrastOnAccent(teamAccent) else MaterialTheme.colorScheme.onSurface,
+                animationSpec = motion.fastEffectsSpec(),
+                label = "tracked_team_fg"
+            )
+            val teamModel = remember(team) {
+                TeamInfo(
+                    id = team.teamId,
+                    name = team.name,
+                    shortName = team.name,
+                    abbreviation = team.abbreviation,
+                    logoUrl = team.logoUrl,
+                    colorHex = team.colorHex,
+                    record = "",
+                    score = 0,
+                    scoreText = ""
+                )
+            }
+            Surface(
+                onClick = { onSelectTeam(team.teamKey) },
+                shape = CircleShape,
+                color = bg,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .heightIn(min = 48.dp)
+                    .animateItem(
+                        fadeInSpec = motion.fastEffectsSpec(),
+                        fadeOutSpec = motion.fastEffectsSpec(),
+                        placementSpec = motion.fastSpatialSpec()
+                    )
+                    .testTag("home_tracked_team_${team.teamKey}")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(start = 8.dp, end = 14.dp, top = 8.dp, bottom = 8.dp)
+                ) {
+                    TeamLogoBadge(team = teamModel, size = 26.dp)
+                    Text(
+                        text = team.abbreviation.ifBlank { team.name },
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                        color = fg,
+                        maxLines = 1
+                    )
+                    if (isLiveNow) {
+                        PulsingLiveDot(
+                            size = 6.dp,
+                            color = if (selected) fg else MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun TrackedEmptyForDateCard(
+    title: String,
+    subtitle: String,
+    primaryLabel: String,
+    onPrimary: () -> Unit,
+    secondaryLabel: String? = null,
+    onSecondary: (() -> Unit)? = null
+) {
+    val primary = MaterialTheme.colorScheme.primary
+    val tertiary = MaterialTheme.colorScheme.tertiary
+    Surface(
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .drawBehind {
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(primary.copy(alpha = 0.10f), Color.Transparent),
+                            center = Offset(size.width * 0.5f, 0f),
+                            radius = size.width * 0.7f
+                        )
+                    )
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(tertiary.copy(alpha = 0.06f), Color.Transparent),
+                            center = Offset(size.width * 0.9f, size.height),
+                            radius = size.width * 0.55f
+                        )
+                    )
+                }
+                .padding(horizontal = 24.dp, vertical = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(72.dp)
+                    .clip(CircleShape)
+                    .background(primary.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SportsScore,
+                    contentDescription = null,
+                    tint = primary,
+                    modifier = Modifier.size(32.dp)
+                )
+            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (secondaryLabel != null && onSecondary != null) {
+                    OutlinedButton(
+                        onClick = onSecondary,
+                        shapes = ButtonDefaults.shapes(),
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text(secondaryLabel)
+                    }
+                }
+                Button(
+                    onClick = onPrimary,
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("tracked_empty_primary_button")
+                ) {
+                    Text(primaryLabel)
+                }
+            }
+        }
     }
 }
 
@@ -899,6 +1406,7 @@ private fun DateSwitcherStrip(
 ) {
     val strings = appStrings
     val stripLocale = LocalLocale.current.platformLocale
+    val stripDateFormat = remember(stripLocale) { java.text.SimpleDateFormat("M/d", stripLocale) }
     var showDatePicker by remember { mutableStateOf(false) }
 
     val offsets = remember(selectedOffset) {
@@ -967,7 +1475,7 @@ private fun DateSwitcherStrip(
             ) {
                 items(offsets, key = { it }, contentType = { "date_chip" }) { offset ->
                     val selected = selectedOffset == offset
-                    val label = remember(offset, strings, stripLocale) {
+                    val label = remember(offset, strings, stripDateFormat) {
                         when (offset) {
                             -1 -> strings.yesterday
                             0 -> strings.today
@@ -976,7 +1484,7 @@ private fun DateSwitcherStrip(
                                 val cal = java.util.Calendar.getInstance().apply {
                                     add(java.util.Calendar.DAY_OF_YEAR, offset)
                                 }
-                                java.text.SimpleDateFormat("M/d", stripLocale).format(cal.time)
+                                stripDateFormat.format(cal.time)
                             }
                         }
                     }
@@ -984,6 +1492,15 @@ private fun DateSwitcherStrip(
                         targetValue = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
                         animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                         label = "date_chip_bg"
+                    )
+                    val fgColor by animateColorAsState(
+                        targetValue = if (selected) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                        label = "date_chip_fg"
                     )
                     Box(
                         modifier = Modifier
@@ -1013,11 +1530,7 @@ private fun DateSwitcherStrip(
                                 text = label,
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.onPrimary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
+                                color = fgColor,
                                 maxLines = 2
                             )
                         }
@@ -1026,10 +1539,15 @@ private fun DateSwitcherStrip(
             }
         }
 
+        val isCustomDate = selectedOffset !in -7..7
         Surface(
             onClick = { showDatePicker = true },
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+            color = if (isCustomDate) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f)
+            },
             modifier = Modifier
                 .size(48.dp)
                 .testTag("date_picker_open_button")
@@ -1038,7 +1556,7 @@ private fun DateSwitcherStrip(
                 Icon(
                     imageVector = Icons.Rounded.CalendarMonth,
                     contentDescription = strings.pickAnyDate,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = if (isCustomDate) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -1085,15 +1603,16 @@ private fun DateSwitcherStrip(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SectionLabelHeader(
     title: String,
     badge: String,
     isLive: Boolean,
-    sectionIcon: ImageVector? = null,
     modifier: Modifier = Modifier
 ) {
     val liveColor = MaterialTheme.colorScheme.error
+    val motion = MaterialTheme.motionScheme
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -1110,12 +1629,34 @@ private fun SectionLabelHeader(
             color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.ExtraBold
         )
-        Text(
-            text = badge,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
-            color = if (isLive) liveColor else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-        )
+        AnimatedContent(
+            targetState = badge,
+            transitionSpec = {
+                val up = (targetState.toIntOrNull() ?: 0) >= (initialState.toIntOrNull() ?: 0)
+                val dir = if (up) 1 else -1
+                (slideInVertically(motion.fastSpatialSpec()) { dir * it / 2 } + fadeIn(motion.fastEffectsSpec()))
+                    .togetherWith(slideOutVertically(motion.fastSpatialSpec()) { -dir * it / 2 } + fadeOut(motion.fastEffectsSpec()))
+                    .using(SizeTransform(clip = false))
+            },
+            label = "section_badge_count"
+        ) { count ->
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(
+                        if (isLive) liveColor.copy(alpha = 0.14f)
+                        else MaterialTheme.colorScheme.surfaceContainerHighest
+                    )
+                    .padding(horizontal = 8.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = count,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isLive) liveColor else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
     }
 }
 
@@ -1203,8 +1744,7 @@ private fun EmptyOrErrorBlock(
     title: String,
     subtitle: String,
     buttonLabel: String,
-    onAction: () -> Unit,
-    useIllustration: Boolean = true
+    onAction: () -> Unit
 ) {
     val primary = MaterialTheme.colorScheme.primary
     Surface(

@@ -17,19 +17,21 @@ import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.SeekableTransitionState
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.rememberTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.background
@@ -56,7 +58,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Leaderboard
 import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.SportsScore
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -86,6 +87,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -114,7 +116,6 @@ import com.example.ui.screens.AlertsScreen
 import com.example.ui.screens.MatchDetailScreen
 import com.example.ui.screens.NewsScreen
 import com.example.ui.screens.ScoresScreen
-import com.example.ui.screens.StandingsNewsScreen
 import com.example.ui.screens.UnifiedTeamScheduleSheet
 import com.example.ui.theme.PulseSportTheme
 import com.example.ui.viewmodel.PulseSportViewModel
@@ -137,12 +138,10 @@ enum class MainTab(
     val icon: ImageVector
 ) {
     SCORES("scores", Icons.Rounded.SportsScore),
-    STANDINGS("standings", Icons.Rounded.Leaderboard),
     NEWS("news", Icons.Rounded.Newspaper);
 
     fun label(strings: AppStrings): String = when (this) {
         SCORES -> strings.navScores
-        STANDINGS -> strings.navStandings
         NEWS -> strings.navNews
     }
 }
@@ -276,15 +275,23 @@ private fun PulseSportAppRoot(
     val pinnedLeagueIds by viewModel.pinnedLeagueIds.collectAsStateWithLifecycle()
     val favoriteTeams by viewModel.favoriteTeams.collectAsStateWithLifecycle()
     val favTeamKeys = remember(favoriteTeams) { favoriteTeams.map { it.teamKey }.toSet() }
-    val pinnedLeagueSet = remember(pinnedLeagueIds) { pinnedLeagueIds.toSet() }
     val teamScheduleState by viewModel.teamScheduleState.collectAsStateWithLifecycle()
+    val teamPickerState by viewModel.teamPickerState.collectAsStateWithLifecycle()
     val notificationLogs by viewModel.notificationLogs.collectAsStateWithLifecycle()
     val unreadCount by viewModel.unreadAlertCount.collectAsStateWithLifecycle()
     val newsTranslations by viewModel.newsTranslations.collectAsStateWithLifecycle()
     val translatingArticleIds by viewModel.translatingArticleIds.collectAsStateWithLifecycle()
     val isTranslatingFeed by viewModel.isTranslatingFeed.collectAsStateWithLifecycle()
-    val liveMatchesCount = remember(scoreboardState.matches) {
-        scoreboardState.matches.count { it.status == MatchStatus.LIVE }
+    val followedIds = remember(followedMatches) { followedMatches.map { it.matchId }.toSet() }
+    val liveMatchesCount = remember(scoreboardState.matches, favTeamKeys, followedIds) {
+        if (favTeamKeys.isEmpty() && followedIds.isEmpty()) 0
+        else scoreboardState.matches.count { m ->
+            m.status == MatchStatus.LIVE && (
+                "${m.league.id}_${m.awayTeam.id}" in favTeamKeys ||
+                    "${m.league.id}_${m.homeTeam.id}" in favTeamKeys ||
+                    m.id in followedIds
+                )
+        }
     }
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val permissionGranted by viewModel.notificationPermissionGranted.collectAsStateWithLifecycle()
@@ -306,11 +313,9 @@ private fun PulseSportAppRoot(
     var showSettings by rememberSaveable { mutableStateOf(false) }
 
     val scoresHazeState = rememberHazeState()
-    val standingsHazeState = rememberHazeState()
     val newsHazeState = rememberHazeState()
     val activeTabHazeState = when (currentTab) {
         MainTab.SCORES -> scoresHazeState
-        MainTab.STANDINGS -> standingsHazeState
         MainTab.NEWS -> newsHazeState
     }
 
@@ -388,10 +393,8 @@ private fun PulseSportAppRoot(
     }
 
     LaunchedEffect(currentTab) {
-        when (currentTab) {
-            MainTab.STANDINGS -> viewModel.ensureStandingsLoaded()
-            MainTab.NEWS -> viewModel.ensureNewsLoaded()
-            else -> Unit
+        if (currentTab == MainTab.NEWS) {
+            viewModel.ensureNewsLoaded()
         }
     }
 
@@ -630,6 +633,7 @@ private fun PulseSportAppRoot(
                                 val isFollowed = followedMatches.any { it.matchId == matchId }
                                 MatchDetailScreen(
                                     state = detailState,
+                                    routeMatchId = matchId,
                                     isFollowed = isFollowed,
                                     onBack = { openMatchId = null },
                                     onToggleFollow = viewModel::toggleFollowMatch,
@@ -699,7 +703,7 @@ private fun PulseSportAppRoot(
                                                 slideOutHorizontally(motionScheme.fastSpatialSpec()) { -dir * it / 14 } +
                                                 fadeOut(motionScheme.fastEffectsSpec())
                                             )
-                                            transform.apply {
+                                            transform.using(SizeTransform(clip = false)).apply {
                                                 targetContentZIndex = if (returningToScores) 0f else 1f
                                             }
                                         }
@@ -715,48 +719,25 @@ private fun PulseSportAppRoot(
                                             MainTab.SCORES -> ScoresScreen(
                                                 state = scoreboardState,
                                                 followedMatches = followedMatches,
-                                                onSelectLeague = viewModel::selectLeagueFilter,
-                                                onToggleFollowedOnly = viewModel::toggleFollowedOnly,
                                                 onSelectDateOffset = viewModel::selectDateOffset,
                                                 onSearchChange = viewModel::updateSearchQuery,
                                                 onRefresh = { viewModel.refreshScores(isManual = true) },
                                                 onOpenMatch = openMatch,
                                                 onToggleFollow = viewModel::toggleFollowMatch,
-                                                onOpenNewsLeague = { lg ->
-                                                    currentTab = MainTab.NEWS
-                                                    viewModel.loadNews(lg)
-                                                },
                                                 unreadAlertCount = unreadCount,
                                                 onOpenSettings = openSettings,
-                                                pinnedLeagueIds = pinnedLeagueIds,
                                                 favoriteTeams = favoriteTeams,
-                                                onSelectStatusFilter = viewModel::selectStatusFilter,
-                                                onTogglePinLeague = viewModel::togglePinLeague,
+                                                teamPickerState = teamPickerState,
+                                                onLoadTeamPickerLeague = viewModel::loadTeamsForPicker,
+                                                onSearchTeams = viewModel::searchTeamsForPicker,
+                                                onClearTeamSearch = viewModel::clearTeamSearch,
+                                                onToggleFavoriteTeam = viewModel::toggleFavoriteTeam,
+                                                onRemoveFavoriteTeam = viewModel::removeFavoriteTeam,
+                                                onOpenFavoriteTeam = viewModel::openFavoriteTeamSchedule,
                                                 hideSpoilers = settings.hideSpoilers,
                                                 hideOdds = settings.hideOdds,
                                                 hideFinalScores = settings.hideFinalScores,
                                                 hazeState = scoresHazeState,
-                                                modifier = tabModifier
-                                            )
-
-                                            MainTab.STANDINGS -> StandingsNewsScreen(
-                                                state = standingsNewsState,
-                                                onSelectStandingsLeague = viewModel::loadStandings,
-                                                onRefresh = viewModel::refreshStandingsAndNews,
-                                                unreadAlertCount = unreadCount,
-                                                onOpenSettings = openSettings,
-                                                pinnedLeagueIds = pinnedLeagueSet,
-                                                favoriteTeamKeys = favTeamKeys,
-                                                teamScheduleState = teamScheduleState,
-                                                onTeamClick = viewModel::openTeamSchedule,
-                                                onCloseTeamSchedule = viewModel::closeTeamSchedule,
-                                                onToggleFavoriteTeam = viewModel::toggleFavoriteTeam,
-                                                onOpenMatch = openMatch,
-                                                hazeState = standingsHazeState,
-                                                onLoadLeaders = viewModel::loadLeagueLeaders,
-                                                onLoadRankings = viewModel::loadLeagueRankings,
-                                                reminderLeadMinutes = settings.reminderLeadMinutes,
-                                                renderTeamSheet = false,
                                                 modifier = tabModifier
                                             )
 
@@ -845,105 +826,110 @@ private fun ExpressiveFloatingNavBar(
     val strings = appStrings
     val motionScheme = MaterialTheme.motionScheme
     val navSurfaceColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val tabs = MainTab.entries
+    val selectedIndex = tabs.indexOf(currentTab).coerceAtLeast(0)
+    val indicatorOffsetFraction = animateFloatAsState(
+        targetValue = selectedIndex.toFloat(),
+        animationSpec = motionScheme.defaultSpatialSpec(),
+        label = "nav_sliding_indicator"
+    )
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
+    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+
     Surface(
-        modifier = modifier,
+        modifier = modifier.widthIn(max = 312.dp),
         shape = CircleShape,
         color = navSurfaceColor.copy(alpha = 0.94f),
         tonalElevation = 3.dp,
         shadowElevation = 0.dp
     ) {
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
-                .padding(horizontal = 6.dp, vertical = 5.dp)
-                .selectableGroup()
-                .animateContentSize(animationSpec = motionScheme.fastSpatialSpec()),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 6.dp)
+                .height(52.dp)
         ) {
-            MainTab.entries.forEach { tab ->
-                val selected = tab == currentTab
-                val tabLabel = tab.label(strings)
-                val pillColor by animateColorAsState(
-                    targetValue = if (selected) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        Color.Transparent
-                    },
-                    animationSpec = motionScheme.fastEffectsSpec(),
-                    label = "nav_pill_bg"
-                )
-                val iconTint by animateColorAsState(
-                    targetValue = if (selected) {
-                        MaterialTheme.colorScheme.onPrimary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    animationSpec = motionScheme.fastEffectsSpec(),
-                    label = "nav_icon_tint"
-                )
-                val interactionSource = remember { MutableInteractionSource() }
-                val isPressed by interactionSource.collectIsPressedAsState()
-                val pillScale by animateFloatAsState(
-                    targetValue = if (isPressed) 0.94f else 1f,
-                    animationSpec = motionScheme.fastSpatialSpec(),
-                    label = "nav_pill_scale"
-                )
+            val tabWidth = maxWidth / tabs.size
+            // Sliding active pill indicator (clamped within bounds so edges are never clipped)
+            Box(
+                modifier = Modifier
+                    .width(tabWidth)
+                    .fillMaxHeight()
+                    .graphicsLayer {
+                        val maxIndex = (tabs.size - 1).coerceAtLeast(1).toFloat()
+                        val clamped = indicatorOffsetFraction.value.coerceIn(0f, maxIndex)
+                        translationX = clamped * tabWidth.toPx()
+                    }
+                    .clip(CircleShape)
+                    .background(primaryColor)
+            )
 
-                val horizontalPadding by animateDpAsState(
-                    targetValue = if (selected) 20.dp else 12.dp,
-                    animationSpec = motionScheme.fastSpatialSpec(),
-                    label = "nav_pill_hpad"
-                )
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .selectableGroup(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                tabs.forEach { tab ->
+                    val selected = tab == currentTab
+                    val tabLabel = tab.label(strings)
+                    val contentTint by animateColorAsState(
+                        targetValue = if (selected) onPrimaryColor else onSurfaceVariant,
+                        animationSpec = motionScheme.fastEffectsSpec(),
+                        label = "nav_item_tint"
+                    )
+                    val interactionSource = remember { MutableInteractionSource() }
+                    val isPressed by interactionSource.collectIsPressedAsState()
+                    val contentScale = animateFloatAsState(
+                        targetValue = if (isPressed) 0.94f else 1f,
+                        animationSpec = motionScheme.fastSpatialSpec(),
+                        label = "nav_item_scale"
+                    )
 
-                Box(
-                    modifier = Modifier
-                        .height(54.dp)
-                        .widthIn(min = 54.dp)
-                        .graphicsLayer {
-                            scaleX = pillScale
-                            scaleY = pillScale
-                        }
-                        .clip(CircleShape)
-                        .background(pillColor)
-                        .selectable(
-                            selected = selected,
-                            onClick = { onSelect(tab) },
-                            role = Role.Tab,
-                            interactionSource = interactionSource,
-                            indication = ripple(bounded = true, color = MaterialTheme.colorScheme.primary)
-                        )
-                        .padding(horizontal = horizontalPadding)
-                        .testTag("nav_tab_${tab.route}"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .selectable(
+                                selected = selected,
+                                onClick = { onSelect(tab) },
+                                role = Role.Tab,
+                                interactionSource = interactionSource,
+                                indication = ripple(bounded = true, color = primaryColor)
+                            )
+                            .testTag("nav_tab_${tab.route}"),
+                        contentAlignment = Alignment.Center
                     ) {
-                        TabIconWithBadge(
-                            tab = tab,
-                            selected = selected,
-                            label = tabLabel,
-                            hasLiveDot = tab == MainTab.SCORES && liveMatchesCount > 0,
-                            tint = iconTint,
-                            dotRingColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh
-                        )
-                        AnimatedVisibility(
-                            visible = selected,
-                            enter = expandHorizontally(motionScheme.fastSpatialSpec()) + fadeIn(motionScheme.fastEffectsSpec()),
-                            exit = shrinkHorizontally(motionScheme.fastSpatialSpec()) + fadeOut(motionScheme.fastEffectsSpec())
+                        Row(
+                            modifier = Modifier
+                                .padding(horizontal = 12.dp)
+                                .graphicsLayer {
+                                    val s = contentScale.value
+                                    scaleX = s
+                                    scaleY = s
+                                },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = tabLabel,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Clip
-                                )
-                            }
+                            TabIconWithBadge(
+                                tab = tab,
+                                selected = selected,
+                                label = tabLabel,
+                                hasLiveDot = tab == MainTab.SCORES && liveMatchesCount > 0,
+                                tint = contentTint,
+                                dotRingColor = if (selected) primaryColor else navSurfaceColor
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = tabLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = contentTint,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -962,7 +948,7 @@ private fun TabIconWithBadge(
     tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     dotRingColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh
 ) {
-    val iconScale by androidx.compose.animation.core.animateFloatAsState(
+    val iconScale = androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (selected) 1.08f else 1f,
         animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "tab_icon_scale"
@@ -976,20 +962,40 @@ private fun TabIconWithBadge(
                 modifier = Modifier
                     .size(23.dp)
                     .graphicsLayer {
-                        scaleX = iconScale
-                        scaleY = iconScale
+                        val s = iconScale.value
+                        scaleX = s
+                        scaleY = s
                     }
+            )
+            val liveColor = MaterialTheme.colorScheme.error
+            val pulse = rememberInfiniteTransition(label = "nav_live_pulse")
+            val haloProgress = pulse.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Restart
+                ),
+                label = "nav_live_halo"
             )
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .offset(x = 4.dp, y = (-3).dp)
                     .size(10.dp)
+                    .drawBehind {
+                        val p = haloProgress.value
+                        val r = size.minDimension * 0.5f * (0.9f + p * 1.15f)
+                        drawCircle(
+                            color = liveColor.copy(alpha = (1f - p) * 0.55f),
+                            radius = r
+                        )
+                    }
                     .clip(CircleShape)
                     .background(dotRingColor)
                     .padding(1.5.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.error)
+                    .background(liveColor)
             )
         }
     } else {
@@ -1000,8 +1006,9 @@ private fun TabIconWithBadge(
             modifier = Modifier
                 .size(23.dp)
                 .graphicsLayer {
-                    scaleX = iconScale
-                    scaleY = iconScale
+                    val s = iconScale.value
+                    scaleX = s
+                    scaleY = s
                 }
         )
     }

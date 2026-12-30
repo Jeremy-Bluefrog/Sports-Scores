@@ -30,6 +30,7 @@ import com.example.data.model.SportCategory
 import com.example.data.model.SportLeague
 import com.example.data.model.StandingGroup
 import com.example.data.model.StandingRow
+import com.example.data.model.TeamDirectoryEntry
 import com.example.data.model.TeamInfo
 import com.example.data.model.TeamRankingEntry
 import com.example.data.model.TeamScheduleInfo
@@ -70,6 +71,8 @@ class SportsRepository(
     private val teamScheduleCache = ConcurrentHashMap<String, CacheEntry<TeamScheduleInfo>>()
     private val leadersCache = ConcurrentHashMap<String, CacheEntry<List<LeagueLeaderGroup>>>()
     private val rankingsCache = ConcurrentHashMap<String, CacheEntry<List<TeamRankingEntry>>>()
+    private val teamDirectoryCache = ConcurrentHashMap<String, CacheEntry<List<TeamDirectoryEntry>>>()
+    private val teamSearchCache = ConcurrentHashMap<String, CacheEntry<Pair<String?, List<TeamDirectoryEntry>>>>()
     private val translationCache = ConcurrentHashMap<String, NewsTranslation>()
 
     private val ymdFormatter = object : ThreadLocal<SimpleDateFormat>() {
@@ -574,6 +577,11 @@ class SportsRepository(
         standingsCache.entries.removeIf { !it.value.isFresh(now) }
         newsCache.entries.removeIf { !it.value.isFresh(now) }
         detailCache.entries.removeIf { !it.value.isFresh(now) }
+        teamScheduleCache.entries.removeIf { !it.value.isFresh(now) }
+        leadersCache.entries.removeIf { !it.value.isFresh(now) }
+        rankingsCache.entries.removeIf { !it.value.isFresh(now) }
+        teamDirectoryCache.entries.removeIf { !it.value.isFresh(now) }
+        teamSearchCache.entries.removeIf { !it.value.isFresh(now) }
     }
 
     companion object {
@@ -587,6 +595,9 @@ class SportsRepository(
         private const val DETAIL_LIVE_TTL_MS = 20L * 1000L
         private const val DETAIL_UPCOMING_TTL_MS = 2L * 60L * 1000L
         private const val DETAIL_FINAL_TTL_MS = 10L * 60L * 1000L
+        private const val TEAM_DIRECTORY_TTL_MS = 30L * 60L * 1000L
+        private const val TEAM_SEARCH_TTL_MS = 10L * 60L * 1000L
+        private const val TEAM_SEARCH_EMPTY_TTL_MS = 90L * 1000L
     }
 
     suspend fun toggleFollowMatch(match: MatchItem, isCurrentlyFollowed: Boolean) {
@@ -735,6 +746,91 @@ class SportsRepository(
                 teamScheduleCache[cacheKey] = CacheEntry(info, now + STANDINGS_TTL_MS)
                 Result.success(info)
             }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchLeagueTeams(
+        league: SportLeague,
+        forceRefresh: Boolean = false
+    ): Result<List<TeamDirectoryEntry>> = withContext(Dispatchers.IO) {
+        if (league == SportLeague.ALL || league.sportPath.isBlank() || league.leaguePath.isBlank()) {
+            return@withContext Result.success(emptyList())
+        }
+        val now = System.currentTimeMillis()
+        if (!forceRefresh) {
+            teamDirectoryCache[league.id]?.takeIf { it.isFresh(now) }?.let {
+                return@withContext Result.success(it.data)
+            }
+        }
+        try {
+            val raw = api.getTeams(league.sportPath, league.leaguePath, limit = 200).use { it.string() }
+            val parsed = EspnExtrasParser.parseLeagueTeams(raw, league)
+            if (parsed.isNotEmpty()) {
+                teamDirectoryCache[league.id] = CacheEntry(parsed, now + TEAM_DIRECTORY_TTL_MS)
+            }
+            Result.success(parsed)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Global cross-league team search via ESPN's public v3 search endpoint.
+     * Automatically translates non-ASCII queries (e.g., Traditional Chinese / Japanese / Korean)
+     * to English so localized team names return real ESPN matches.
+     * Returns Pair(translatedQueryOrNull, results).
+     */
+    suspend fun searchTeamsGlobally(
+        rawQuery: String,
+        forceRefresh: Boolean = false
+    ): Result<Pair<String?, List<TeamDirectoryEntry>>> = withContext(Dispatchers.IO) {
+        val trimmed = rawQuery.trim()
+        if (trimmed.isEmpty()) {
+            return@withContext Result.success(null to emptyList())
+        }
+        val cacheKey = trimmed.lowercase(Locale.US)
+        val now = System.currentTimeMillis()
+        if (!forceRefresh) {
+            teamSearchCache[cacheKey]?.takeIf { it.isFresh(now) }?.let {
+                return@withContext Result.success(it.data)
+            }
+        }
+        try {
+            val hasNonAscii = trimmed.any { it.code > 127 }
+            val translatedQuery = if (hasNonAscii) {
+                runCatching { translateTextViaGoogle(trimmed, "en").first }
+                    .getOrNull()
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() && !it.equals(trimmed, ignoreCase = true) }
+            } else null
+
+            val effectiveQuery = translatedQuery ?: trimmed
+            val encoded = Uri.encode(effectiveQuery)
+            val url = "https://site.web.api.espn.com/apis/common/v3/search?region=us&lang=en&query=$encoded&limit=30&mode=prefix&type=team"
+            val raw = api.fetchRawUrl(url).use { it.string() }
+            var results = EspnExtrasParser.parseTeamSearchResults(raw)
+
+            // If translated query returned empty and it differed from the original, also try raw query directly.
+            if (results.isEmpty() && translatedQuery != null) {
+                val rawUrl = "https://site.web.api.espn.com/apis/common/v3/search?region=us&lang=en&query=${Uri.encode(trimmed)}&limit=30&mode=prefix&type=team"
+                val retryJson = runCatching { api.fetchRawUrl(rawUrl).use { it.string() } }.getOrNull()
+                if (!retryJson.isNullOrBlank()) {
+                    results = runCatching { EspnExtrasParser.parseTeamSearchResults(retryJson) }.getOrDefault(emptyList())
+                }
+            }
+
+            val payload = translatedQuery to results
+            if (results.isNotEmpty() || translatedQuery != null || !hasNonAscii) {
+                val ttl = if (results.isNotEmpty()) TEAM_SEARCH_TTL_MS else TEAM_SEARCH_EMPTY_TTL_MS
+                teamSearchCache[cacheKey] = CacheEntry(payload, now + ttl)
+            }
+            Result.success(payload)
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {

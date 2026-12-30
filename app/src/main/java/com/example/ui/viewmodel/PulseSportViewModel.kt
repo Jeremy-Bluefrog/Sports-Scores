@@ -21,6 +21,7 @@ import com.example.data.model.ScoreAlertEvent
 import com.example.data.model.SportLeague
 import com.example.data.model.StandingGroup
 import com.example.data.model.StandingRow
+import com.example.data.model.TeamDirectoryEntry
 import com.example.data.model.TeamInfo
 import com.example.data.model.TeamRankingEntry
 import com.example.data.model.TeamScheduleInfo
@@ -59,10 +60,7 @@ import java.util.Locale
 @Immutable
 data class ScoreboardUiState(
     val matches: List<MatchItem> = emptyList(),
-    val selectedLeague: SportLeague = SportLeague.ALL,
-    val selectedStatusFilter: MatchStatus? = null,
     val selectedDateOffset: Int = 0, // -1 yesterday, 0 today, +1 tomorrow
-    val showFollowedOnly: Boolean = false,
     val searchQuery: String = "",
     val isRefreshing: Boolean = false,
     val isInitialLoading: Boolean = true,
@@ -100,6 +98,18 @@ data class StandingsNewsUiState(
     val isLoadingRankings: Boolean = false,
     val isLoadingNews: Boolean = false,
     val errorMessage: String? = null
+)
+
+@Immutable
+data class TeamPickerUiState(
+    val teamsByLeague: Map<SportLeague, List<TeamDirectoryEntry>> = emptyMap(),
+    val isLoading: Boolean = false,
+    val errorMessage: String? = null,
+    val searchQuery: String = "",
+    val translatedQuery: String? = null,
+    val searchResults: List<TeamDirectoryEntry> = emptyList(),
+    val isSearching: Boolean = false,
+    val searchError: String? = null
 )
 
 class PulseSportViewModel(application: Application) : AndroidViewModel(application) {
@@ -152,6 +162,9 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
     private val _teamScheduleState = MutableStateFlow(TeamScheduleUiState())
     val teamScheduleState: StateFlow<TeamScheduleUiState> = _teamScheduleState.asStateFlow()
 
+    private val _teamPickerState = MutableStateFlow(TeamPickerUiState())
+    val teamPickerState: StateFlow<TeamPickerUiState> = _teamPickerState.asStateFlow()
+
     val notificationLogs: StateFlow<List<NotificationRecord>> = repository.notificationLogsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -168,6 +181,8 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private var leadersLoadJob: Job? = null
+    private var teamPickerLoadJob: Job? = null
+    private var teamSearchJob: Job? = null
     private var rankingsLoadJob: Job? = null
 
     private var pollingJob: Job? = null
@@ -263,18 +278,6 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
         _notificationPermissionGranted.value = LiveNotificationHelper.hasPermission(getApplication())
     }
 
-    fun selectLeagueFilter(league: SportLeague) {
-        _scoreboardState.update { it.copy(selectedLeague = league) }
-    }
-
-    fun selectStatusFilter(status: MatchStatus?) {
-        _scoreboardState.update { it.copy(selectedStatusFilter = status) }
-    }
-
-    fun toggleFollowedOnly() {
-        _scoreboardState.update { it.copy(showFollowedOnly = !it.showFollowedOnly) }
-    }
-
     fun selectDateOffset(offset: Int) {
         if (_scoreboardState.value.selectedDateOffset == offset) return
         val cachedForDate = repository.getCachedScoreboardForDate(dateOffsetToParam(offset))
@@ -324,10 +327,7 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
                     if (!didPrefetchSecondaryTabs) {
                         didPrefetchSecondaryTabs = true
                         viewModelScope.launch {
-                            // Standings and news are independent: warm them in parallel
-                            // so the second tab is not blocked behind the first.
-                            launch { ensureStandingsLoaded() }
-                            launch { ensureNewsLoaded() }
+                            ensureNewsLoaded()
                         }
                     }
                     // Settle any pending user match picks when games reach FINAL
@@ -414,6 +414,8 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
     private fun buildMatchFromTeamSchedule(matchId: String): MatchItem? {
         val info = _teamScheduleState.value.info ?: lastOpenedTeamSchedule ?: return null
         val game = (info.upcomingGames + info.recentGames).firstOrNull { it.matchId == matchId } ?: return null
+        val ownScoreText = if (game.status == MatchStatus.UPCOMING) "-" else game.scoreText.substringBefore("-").trim()
+        val oppScoreText = if (game.status == MatchStatus.UPCOMING) "-" else game.scoreText.substringAfter("-", "-").trim()
         val ownTeam = TeamInfo(
             id = info.teamId,
             name = info.teamName,
@@ -422,8 +424,8 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
             logoUrl = info.logoUrl,
             colorHex = info.colorHex,
             record = info.record,
-            score = 0,
-            scoreText = if (game.status == MatchStatus.UPCOMING) "-" else game.scoreText.substringBefore("-").trim(),
+            score = ownScoreText.toIntOrNull() ?: 0,
+            scoreText = ownScoreText,
             isWinner = game.outcome == "W"
         )
         val oppTeam = TeamInfo(
@@ -434,8 +436,8 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
             logoUrl = game.opponentLogoUrl,
             colorHex = null,
             record = "",
-            score = 0,
-            scoreText = if (game.status == MatchStatus.UPCOMING) "-" else game.scoreText.substringAfter("-", "-").trim(),
+            score = oppScoreText.toIntOrNull() ?: 0,
+            scoreText = oppScoreText,
             isWinner = game.outcome == "L"
         )
         val homeTeam = if (game.isHome) ownTeam else oppTeam
@@ -697,6 +699,7 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
         val isFav = favoriteTeams.value.any { it.teamKey == key }
         viewModelScope.launch {
             repository.toggleFavoriteTeam(teamId, leagueId, name, abbreviation, logoUrl, colorHex, isFav)
+            refreshWidgetForCurrentFavorites()
             _snackbarMessage.tryEmit(
                 if (isFav) "已取消追蹤 $name"
                 else "已加入喜愛球隊：$name"
@@ -707,6 +710,160 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
     fun removeFavoriteTeam(teamKey: String) {
         viewModelScope.launch {
             repository.removeFavoriteTeam(teamKey)
+            refreshWidgetForCurrentFavorites()
+        }
+    }
+
+    private suspend fun refreshWidgetForCurrentFavorites() {
+        val scoreboard = _scoreboardState.value
+        if (scoreboard.selectedDateOffset != 0 || scoreboard.matches.isEmpty()) return
+        val latestFavorites = repository.favoriteTeamsFlow.first()
+        PulseScoreWidgetProvider.saveSnapshotAndRefresh(
+            context = getApplication(),
+            matches = scoreboard.matches,
+            favoriteTeams = latestFavorites,
+            hideSpoilers = settings.value.hideSpoilers,
+            updatedLabel = scoreboard.lastUpdatedLabel.removePrefix("更新於 ")
+        )
+    }
+
+    fun loadTeamsForPicker(@Suppress("UNUSED_PARAMETER") league: SportLeague = SportLeague.ALL, forceRefresh: Boolean = false) {
+        val coreLeagues = listOf(
+            SportLeague.NBA,
+            SportLeague.EPL,
+            SportLeague.MLB,
+            SportLeague.NFL,
+            SportLeague.NHL
+        )
+        val missing = if (forceRefresh) {
+            coreLeagues
+        } else {
+            coreLeagues.filter { _teamPickerState.value.teamsByLeague[it].isNullOrEmpty() }
+        }
+        if (missing.isEmpty()) {
+            _teamPickerState.update { it.copy(isLoading = false, errorMessage = null) }
+            return
+        }
+        teamPickerLoadJob?.cancel()
+        _teamPickerState.update {
+            it.copy(isLoading = true, errorMessage = null)
+        }
+        teamPickerLoadJob = viewModelScope.launch {
+            val results = missing.map { lg ->
+                async {
+                    val fetched = repository.fetchLeagueTeams(lg, forceRefresh).getOrNull().orEmpty()
+                    lg to if (fetched.isNotEmpty()) fetched else extractTeamsFromMatches(lg)
+                }
+            }.awaitAll()
+            _teamPickerState.update { current ->
+                val merged = current.teamsByLeague.toMutableMap()
+                for ((lg, list) in results) {
+                    if (list.isNotEmpty()) merged[lg] = list
+                }
+                current.copy(
+                    teamsByLeague = merged,
+                    isLoading = false,
+                    errorMessage = if (merged.isEmpty()) "無法載入球隊名單，請稍後重試" else null
+                )
+            }
+        }
+    }
+
+    private fun extractTeamsFromMatches(league: SportLeague): List<TeamDirectoryEntry> {
+        val seen = HashSet<String>()
+        val out = ArrayList<TeamDirectoryEntry>()
+        for (match in _scoreboardState.value.matches) {
+            if (match.league != league) continue
+            for (t in listOf(match.awayTeam, match.homeTeam)) {
+                if (t.id.isNotBlank() && seen.add(t.id)) {
+                    out.add(
+                        TeamDirectoryEntry(
+                            teamId = t.id,
+                            league = league,
+                            name = t.name,
+                            shortName = t.shortName,
+                            abbreviation = t.abbreviation,
+                            logoUrl = t.logoUrl,
+                            colorHex = t.colorHex
+                        )
+                    )
+                }
+            }
+        }
+        return out.sortedBy { it.name.lowercase(Locale.US) }
+    }
+
+    fun searchTeamsForPicker(query: String, immediate: Boolean = false) {
+        val trimmed = query.trim()
+        teamSearchJob?.cancel()
+        if (trimmed.isEmpty()) {
+            _teamPickerState.update {
+                it.copy(
+                    searchQuery = "",
+                    translatedQuery = null,
+                    searchResults = emptyList(),
+                    isSearching = false,
+                    searchError = null
+                )
+            }
+            return
+        }
+        val minRemoteChars = if (trimmed.any { it.code > 127 }) 1 else 2
+        if (trimmed.length < minRemoteChars) {
+            _teamPickerState.update {
+                it.copy(
+                    searchQuery = query,
+                    translatedQuery = null,
+                    searchResults = emptyList(),
+                    isSearching = false,
+                    searchError = null
+                )
+            }
+            return
+        }
+        _teamPickerState.update {
+            it.copy(
+                searchQuery = query,
+                isSearching = true,
+                searchError = null
+            )
+        }
+        teamSearchJob = viewModelScope.launch {
+            if (!immediate) delay(280L)
+            repository.searchTeamsGlobally(trimmed, forceRefresh = immediate)
+                .onSuccess { (translated, results) ->
+                    _teamPickerState.update { current ->
+                        if (current.searchQuery.trim() != trimmed) current
+                        else current.copy(
+                            translatedQuery = translated,
+                            searchResults = results,
+                            isSearching = false,
+                            searchError = null
+                        )
+                    }
+                }
+                .onFailure {
+                    _teamPickerState.update { current ->
+                        if (current.searchQuery.trim() != trimmed) current
+                        else current.copy(
+                            isSearching = false,
+                            searchError = "SEARCH_FAILED"
+                        )
+                    }
+                }
+        }
+    }
+
+    fun clearTeamSearch() {
+        teamSearchJob?.cancel()
+        _teamPickerState.update {
+            it.copy(
+                searchQuery = "",
+                translatedQuery = null,
+                searchResults = emptyList(),
+                isSearching = false,
+                searchError = null
+            )
         }
     }
 

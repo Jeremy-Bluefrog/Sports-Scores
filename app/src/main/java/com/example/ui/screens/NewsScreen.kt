@@ -5,13 +5,20 @@ import androidx.activity.compose.PredictiveBackHandler
 import android.content.Intent
 import android.net.Uri
 import androidx.core.net.toUri
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -150,6 +157,7 @@ private val articleHttpClient: okhttp3.OkHttpClient by lazy {
 private val articleParagraphRegex = Regex("<p[^>]*>(.*?)</p>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
 private val articleTagRegex = Regex("<[^>]+>")
 private val articleWhitespaceRegex = Regex("\\s+")
+private val articleParagraphCache = android.util.LruCache<String, List<String>>(24)
 
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -356,6 +364,11 @@ fun NewsScreen(
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                                 modifier = Modifier
                                     .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+                                    .animateItem(
+                                        fadeInSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+                                        fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                                        placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec()
+                                    )
                                     .graphicsLayer {
                                         if (size.height > 1f) videoHeightPx = size.height
                                     }
@@ -687,12 +700,15 @@ fun NewsScreen(
         val translation = translations[transKey]
         val isTranslating = transKey in translatingKeys
         var showTranslationInReader by remember(article.id, targetLangCode) { mutableStateOf(true) }
-        var fullParagraphs by remember(article.id) { mutableStateOf<List<String>>(emptyList()) }
+        var fullParagraphs by remember(article.id) {
+            mutableStateOf(articleParagraphCache.get(article.id).orEmpty())
+        }
         var loadingFull by remember(article.id) { mutableStateOf(false) }
         LaunchedEffect(article.id) {
+            if (fullParagraphs.isNotEmpty()) return@LaunchedEffect
             val url = article.articleUrl ?: return@LaunchedEffect
             loadingFull = true
-            fullParagraphs = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val fetched = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching {
                     val req = okhttp3.Request.Builder().url(url)
                         .header("User-Agent", "Mozilla/5.0 (Android) SportsScores")
@@ -713,6 +729,10 @@ fun NewsScreen(
                         .toList()
                 }.getOrDefault(emptyList())
             }
+            if (fetched.isNotEmpty()) {
+                articleParagraphCache.put(article.id, fetched)
+            }
+            fullParagraphs = fetched
             loadingFull = false
         }
         val showingTranslated = translation != null && showTranslationInReader
@@ -812,18 +832,29 @@ fun NewsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         val isSaved = article.id in savedIds
+                        val bookmarkBg by animateColorAsState(
+                            targetValue = if (isSaved) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                            label = "reader_bm_bg"
+                        )
+                        val bookmarkFg by animateColorAsState(
+                            targetValue = if (isSaved) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                            label = "reader_bm_fg"
+                        )
                         FilledTonalIconButton(
                             onClick = { onToggleSaveArticle(article) },
                             colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                containerColor = if (isSaved) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                contentColor = if (isSaved) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                                containerColor = bookmarkBg,
+                                contentColor = bookmarkFg
                             ),
                             modifier = Modifier.testTag("reader_bookmark_button")
                         ) {
-                            Icon(
-                                imageVector = if (isSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                            AnimatedBookmarkIcon(
+                                isSaved = isSaved,
                                 contentDescription = if (isSaved) extraStrings.unsaveArticleCd else extraStrings.saveArticleCd,
-                                modifier = Modifier.size(20.dp)
+                                tint = bookmarkFg,
+                                iconSize = 20.dp
                             )
                         }
                         FilledTonalButton(
@@ -892,21 +923,34 @@ fun NewsScreen(
                     }
                 }
 
-                Text(
-                    text = if (showingTranslated && translation != null) translation.headline else article.headline,
-                    style = MaterialTheme.typography.headlineSmall.copy(lineHeight = 32.sp),
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-
-                val displayDesc = if (showingTranslated && translation != null) translation.description else article.description
-                if (displayDesc.isNotBlank()) {
-                    Text(
-                        text = displayDesc,
-                        style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                val readerMotion = MaterialTheme.motionScheme
+                AnimatedContent(
+                    targetState = showingTranslated,
+                    transitionSpec = {
+                        fadeIn(readerMotion.defaultEffectsSpec())
+                            .togetherWith(fadeOut(readerMotion.fastEffectsSpec()))
+                    },
+                    label = "reader_translation_crossfade"
+                ) { isTrans ->
+                    val displayTitle = if (isTrans && translation != null) translation.headline else article.headline
+                    val displayBody = if (isTrans && translation != null) translation.description else article.description
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            text = displayTitle,
+                            style = MaterialTheme.typography.headlineSmall.copy(lineHeight = 32.sp),
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (displayBody.isNotBlank()) {
+                            Text(
+                                text = displayBody,
+                                style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
+                val displayDesc = if (showingTranslated && translation != null) translation.description else article.description
                 if (loadingFull) {
                     ContainedLoadingIndicator(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -946,17 +990,71 @@ fun NewsScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun AnimatedBookmarkIcon(
+    isSaved: Boolean,
+    contentDescription: String,
+    tint: Color,
+    iconSize: androidx.compose.ui.unit.Dp
+) {
+    val motion = MaterialTheme.motionScheme
+    val pop = remember { Animatable(1f) }
+    var initialized by remember { mutableStateOf(false) }
+    LaunchedEffect(isSaved) {
+        if (!initialized) {
+            initialized = true
+            return@LaunchedEffect
+        }
+        pop.animateTo(if (isSaved) 1.28f else 0.85f, motion.fastSpatialSpec())
+        pop.animateTo(1f, motion.fastSpatialSpec())
+    }
+    AnimatedContent(
+        targetState = isSaved,
+        transitionSpec = {
+            (scaleIn(motion.fastSpatialSpec(), initialScale = 0.65f) + fadeIn(motion.fastEffectsSpec()))
+                .togetherWith(scaleOut(motion.fastSpatialSpec(), targetScale = 0.65f) + fadeOut(motion.fastEffectsSpec()))
+        },
+        label = "bookmark_icon_pop",
+        modifier = Modifier.graphicsLayer {
+            scaleX = pop.value
+            scaleY = pop.value
+        }
+    ) { saved ->
+        Icon(
+            imageVector = if (saved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(iconSize)
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun HighlightClipCard(
     video: HighlightVideo,
     onClick: () -> Unit
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale = animateFloatAsState(
+        targetValue = if (pressed) 0.965f else 1f,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "clip_press_scale"
+    )
     Surface(
         onClick = onClick,
+        interactionSource = interaction,
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier
             .width(248.dp)
+            .graphicsLayer {
+                val s = scale.value
+                scaleX = s
+                scaleY = s
+            }
             .testTag("highlight_card_${video.id}")
     ) {
         Column {
@@ -1149,17 +1247,22 @@ private fun NewsLeadHeroCard(
                     .clip(CircleShape)
                     .clickable(role = Role.Button) { saveHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onToggleSave() }
             ) {
+                val heroSaveBg by animateColorAsState(
+                    targetValue = if (isSaved) MaterialTheme.colorScheme.primary else Color(0x99090D16),
+                    animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                    label = "hero_bm_bg"
+                )
                 Surface(
                     shape = CircleShape,
-                    color = if (isSaved) MaterialTheme.colorScheme.primary else Color(0x99090D16),
+                    color = heroSaveBg,
                     modifier = Modifier.size(34.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = if (isSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                        AnimatedBookmarkIcon(
+                            isSaved = isSaved,
                             contentDescription = if (isSaved) extraStrings.unsaveArticleCd else extraStrings.saveArticleCd,
                             tint = Color.White,
-                            modifier = Modifier.size(18.dp)
+                            iconSize = 18.dp
                         )
                     }
                 }
@@ -1369,17 +1472,22 @@ private fun NewsCompactRowCard(
                         .clickable(role = Role.Button) { saveHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onToggleSave() }
                         .padding(6.dp)
                 ) {
+                    val rowSaveBg by animateColorAsState(
+                        targetValue = if (isSaved) MaterialTheme.colorScheme.primary else Color(0x99090D16),
+                        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                        label = "row_bm_bg"
+                    )
                     Surface(
                         shape = CircleShape,
-                        color = if (isSaved) MaterialTheme.colorScheme.primary else Color(0x99090D16),
+                        color = rowSaveBg,
                         modifier = Modifier.size(26.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = if (isSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                            AnimatedBookmarkIcon(
+                                isSaved = isSaved,
                                 contentDescription = if (isSaved) extraStrings.unsaveArticleCd else extraStrings.saveArticleCd,
                                 tint = Color.White,
-                                modifier = Modifier.size(14.dp)
+                                iconSize = 14.dp
                             )
                         }
                     }

@@ -1,11 +1,19 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -51,6 +59,7 @@ import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -68,6 +77,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
@@ -113,7 +124,9 @@ fun PredictorAndOddsCard(
         )
     if (!hasProb && !hasOdds) return
 
-    val targetAwayRatio = if (hasProb) {
+    var revealed by remember(match.id) { mutableStateOf(false) }
+    LaunchedEffect(match.id) { revealed = true }
+    val targetAwayRatio = if (hasProb && revealed) {
         val sum = (predictor.awayWinPct + predictor.homeWinPct).coerceAtLeast(1f)
         (predictor.awayWinPct / sum).coerceIn(0.05f, 0.95f)
     } else 0.5f
@@ -300,8 +313,10 @@ fun LiveDriveTrackerCard(
     val extra = extraStrings
     val locale = LocalLocale.current.platformLocale
     val accent = readableTeamAccent(drive.teamColorHex, MaterialTheme.colorScheme.primary)
+    var driveRevealed by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { driveRevealed = true }
     val animatedYardPct by animateFloatAsState(
-        targetValue = drive.yardLinePct.coerceIn(0.03f, 0.97f),
+        targetValue = if (driveRevealed) drive.yardLinePct.coerceIn(0.03f, 0.97f) else 0.03f,
         animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
         label = "drive_yard_pct"
     )
@@ -418,6 +433,7 @@ fun LiveDriveTrackerCard(
 }
 
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun InteractiveWinProbCard(
     winProbHome: List<Float>,
@@ -430,6 +446,7 @@ fun InteractiveWinProbCard(
     if (winProbHome.size < 2) return
     val extra = extraStrings
     val locale = LocalLocale.current.platformLocale
+    val motion = MaterialTheme.motionScheme
     var scrubbedIndex by remember(winProbHome.size) { mutableIntStateOf(-1) }
     val activeIdx = if (scrubbedIndex in winProbHome.indices) scrubbedIndex else winProbHome.lastIndex
     val homePct = (winProbHome[activeIdx].coerceIn(0f, 1f) * 100f).roundToInt()
@@ -437,6 +454,17 @@ fun InteractiveWinProbCard(
     val progressPct = if (winProbHome.size > 1) {
         ((activeIdx.toFloat() / winProbHome.lastIndex) * 100f).roundToInt()
     } else 100
+
+    val revealProgress = remember(winProbHome.size) { Animatable(0f) }
+    LaunchedEffect(winProbHome.size) {
+        revealProgress.snapTo(0f)
+        revealProgress.animateTo(1f, tween(durationMillis = 720, easing = FastOutSlowInEasing))
+    }
+    val dotScale by animateFloatAsState(
+        targetValue = if (scrubbedIndex >= 0) 1.38f else 1f,
+        animationSpec = motion.fastSpatialSpec(),
+        label = "winprob_dot_scale"
+    )
 
     val outlineColor = MaterialTheme.colorScheme.outlineVariant
 
@@ -576,30 +604,35 @@ fun InteractiveWinProbCard(
                     fillPath.lineTo(w, h)
                     fillPath.close()
 
-                    drawPath(
-                        path = fillPath,
-                        brush = Brush.verticalGradient(
-                            colors = listOf(homeColor.copy(alpha = 0.25f), Color.Transparent)
+                    clipRect(right = w * revealProgress.value) {
+                        drawPath(
+                            path = fillPath,
+                            brush = Brush.verticalGradient(
+                                colors = listOf(homeColor.copy(alpha = 0.25f), Color.Transparent)
+                            )
                         )
-                    )
-                    drawPath(
-                        path = linePath,
-                        color = homeColor,
-                        style = Stroke(width = 4.5f, cap = StrokeCap.Round)
-                    )
+                        drawPath(
+                            path = linePath,
+                            color = homeColor,
+                            style = Stroke(width = 4.5f, cap = StrokeCap.Round)
+                        )
+                    }
 
-                    val ax = activeIdx * stepX
-                    val ay = h * (1f - winProbHome[activeIdx].coerceIn(0f, 1f))
-                    val dotColor = if (winProbHome[activeIdx] >= 0.5f) homeColor else awayColor
+                    if (revealProgress.value > 0.85f || scrubbedIndex >= 0) {
+                        val ax = activeIdx * stepX
+                        val ay = h * (1f - winProbHome[activeIdx].coerceIn(0f, 1f))
+                        val dotColor = if (winProbHome[activeIdx] >= 0.5f) homeColor else awayColor
 
-                    drawLine(
-                        color = dotColor.copy(alpha = 0.55f),
-                        start = Offset(ax, 0f),
-                        end = Offset(ax, h),
-                        strokeWidth = 2f
-                    )
-                    drawCircle(color = Color.White, radius = 9f, center = Offset(ax, ay))
-                    drawCircle(color = dotColor, radius = 6f, center = Offset(ax, ay))
+                        drawLine(
+                            color = dotColor.copy(alpha = 0.55f),
+                            start = Offset(ax, 0f),
+                            end = Offset(ax, h),
+                            strokeWidth = 2f
+                        )
+                        drawCircle(color = dotColor.copy(alpha = 0.24f), radius = 12f * dotScale, center = Offset(ax, ay))
+                        drawCircle(color = Color.White, radius = 9f * dotScale, center = Offset(ax, ay))
+                        drawCircle(color = dotColor, radius = 6f * dotScale, center = Offset(ax, ay))
+                    }
                 }
             }
         }
@@ -671,10 +704,16 @@ fun HeadToHeadCard(
                             }
                         }
                     }
+                    val chevronRotation by animateFloatAsState(
+                        targetValue = if (expanded) 180f else 0f,
+                        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                        label = "h2h_chevron_rot"
+                    )
                     Icon(
-                        imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        imageVector = Icons.Rounded.ExpandMore,
                         contentDescription = if (expanded) extra.collapseCd else extra.expandCd,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.graphicsLayer { rotationZ = chevronRotation }
                     )
                 }
             }
@@ -955,39 +994,56 @@ fun LineupsSectionCard(
                 }
             }
 
-            if (activePlayers.isEmpty()) {
-                Text(
-                    text = extra.noTeamLineupYet,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 8.dp)
-                )
-            } else {
-                if (starters.isNotEmpty()) {
-                    Text(
-                        text = String.format(locale, extra.startersFormat, starters.size),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = activeAccent,
-                        modifier = Modifier.padding(start = 4.dp)
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        starters.forEachIndexed { idx, p ->
-                            LineupPlayerRow(p, activeAccent, segmentedListItemShape(idx, starters.size))
+            val lineupMotion = MaterialTheme.motionScheme
+            AnimatedContent(
+                targetState = selectedSide,
+                transitionSpec = {
+                    val dir = if (targetState > initialState) 1 else -1
+                    (slideInHorizontally(lineupMotion.fastSpatialSpec()) { dir * (it / 16) } + fadeIn(lineupMotion.fastEffectsSpec()))
+                        .togetherWith(slideOutHorizontally(lineupMotion.fastSpatialSpec()) { -dir * (it / 16) } + fadeOut(lineupMotion.fastEffectsSpec()))
+                },
+                label = "lineups_side_switch"
+            ) { sideIdx ->
+                val shownPlayers = if (sideIdx == 0) awayLineup else homeLineup
+                val shownAccent = if (sideIdx == 0) awayColor else homeColor
+                val shownStarters = remember(shownPlayers) { shownPlayers.filter { it.isStarter } }
+                val shownBench = remember(shownPlayers) { shownPlayers.filter { !it.isStarter } }
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (shownPlayers.isEmpty()) {
+                        Text(
+                            text = extra.noTeamLineupYet,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 8.dp)
+                        )
+                    } else {
+                        if (shownStarters.isNotEmpty()) {
+                            Text(
+                                text = String.format(locale, extra.startersFormat, shownStarters.size),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = shownAccent,
+                                modifier = Modifier.padding(start = 4.dp)
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                shownStarters.forEachIndexed { idx, p ->
+                                    LineupPlayerRow(p, shownAccent, segmentedListItemShape(idx, shownStarters.size))
+                                }
+                            }
                         }
-                    }
-                }
-                if (bench.isNotEmpty()) {
-                    Text(
-                        text = extra.benchLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 4.dp, top = 4.dp)
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        bench.forEachIndexed { idx, p ->
-                            LineupPlayerRow(p, activeAccent, segmentedListItemShape(idx, bench.size))
+                        if (shownBench.isNotEmpty()) {
+                            Text(
+                                text = extra.benchLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 4.dp, top = 4.dp)
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                shownBench.forEachIndexed { idx, p ->
+                                    LineupPlayerRow(p, shownAccent, segmentedListItemShape(idx, shownBench.size))
+                                }
+                            }
                         }
                     }
                 }
@@ -1053,6 +1109,7 @@ private fun LineupPlayerRow(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ShotChartCanvasCard(
     shots: List<ShotCoordinate>,
@@ -1065,6 +1122,11 @@ fun ShotChartCanvasCard(
     if (shots.isEmpty()) return
     val extra = extraStrings
     var teamFilter by remember { mutableIntStateOf(0) } // 0=all, 1=away, 2=home
+    val shotReveal = remember { Animatable(0f) }
+    LaunchedEffect(teamFilter, shots.size) {
+        shotReveal.snapTo(0f)
+        shotReveal.animateTo(1f, tween(durationMillis = 480, easing = FastOutSlowInEasing))
+    }
     val filtered = remember(shots, teamFilter) {
         when (teamFilter) {
             1 -> shots.filter { !it.isHomeTeam }
@@ -1122,6 +1184,16 @@ fun ShotChartCanvasCard(
                 val options = listOf(extra.shotChartAll to MaterialTheme.colorScheme.primary, awayAbbr to awayColor, homeAbbr to homeColor)
                 options.forEachIndexed { idx, (label, accent) ->
                     val active = teamFilter == idx
+                    val chipBg by animateColorAsState(
+                        targetValue = if (active) accent else accent.copy(alpha = 0.14f),
+                        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                        label = "shot_chip_bg"
+                    )
+                    val chipFg by animateColorAsState(
+                        targetValue = if (active) contrastOnAccent(accent) else accent,
+                        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                        label = "shot_chip_fg"
+                    )
                     Box(
                         modifier = Modifier
                             .height(48.dp)
@@ -1131,7 +1203,7 @@ fun ShotChartCanvasCard(
                     ) {
                         Surface(
                             shape = CircleShape,
-                            color = if (active) accent else accent.copy(alpha = 0.14f),
+                            color = chipBg,
                             modifier = Modifier.height(34.dp)
                         ) {
                             Box(
@@ -1142,7 +1214,7 @@ fun ShotChartCanvasCard(
                                     text = label,
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (active) contrastOnAccent(accent) else accent
+                                    color = chipFg
                                 )
                             }
                         }
@@ -1200,20 +1272,30 @@ fun ShotChartCanvasCard(
                     style = Stroke(width = 2.8f)
                 )
 
-                // Plot shots (filled = made, hollow ring = missed)
-                filtered.forEach { shot ->
-                    val px = shot.x.coerceIn(1f, 49f) * sx
-                    val py = shot.y.coerceIn(1f, 46f) * sy
-                    val c = if (shot.isHomeTeam) homeColor else awayColor
-                    if (shot.isMade) {
-                        drawCircle(color = c.copy(alpha = 0.88f), radius = 5.5.dp.toPx(), center = Offset(px, py))
-                    } else {
-                        drawCircle(
-                            color = c.copy(alpha = 0.72f),
-                            radius = 5.dp.toPx(),
-                            center = Offset(px, py),
-                            style = Stroke(width = 2.dp.toPx())
-                        )
+                // Plot shots (filled = made, hollow ring = missed) with smooth pop-in animation
+                val reveal = shotReveal.value
+                val totalShots = filtered.size.coerceAtLeast(1)
+                filtered.forEachIndexed { idx, shot ->
+                    val delayFrac = (idx.toFloat() / totalShots) * 0.45f
+                    val dotP = ((reveal - delayFrac) / 0.55f).coerceIn(0f, 1f)
+                    if (dotP > 0.01f) {
+                        val px = shot.x.coerceIn(1f, 49f) * sx
+                        val py = shot.y.coerceIn(1f, 46f) * sy
+                        val c = if (shot.isHomeTeam) homeColor else awayColor
+                        if (shot.isMade) {
+                            drawCircle(
+                                color = c.copy(alpha = 0.88f * dotP),
+                                radius = 5.5.dp.toPx() * (0.45f + 0.55f * dotP),
+                                center = Offset(px, py)
+                            )
+                        } else {
+                            drawCircle(
+                                color = c.copy(alpha = 0.72f * dotP),
+                                radius = 5.dp.toPx() * (0.45f + 0.55f * dotP),
+                                center = Offset(px, py),
+                                style = Stroke(width = 2.dp.toPx())
+                            )
+                        }
                     }
                 }
             }

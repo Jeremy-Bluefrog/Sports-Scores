@@ -46,6 +46,10 @@ object EspnParser {
         override fun initialValue(): SimpleDateFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
     }
 
+    private val localDateFormatter: ThreadLocal<SimpleDateFormat> = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("M/d", Locale.getDefault())
+    }
+
     private val localDateTimeFormatter: ThreadLocal<SimpleDateFormat> = object : ThreadLocal<SimpleDateFormat>() {
         override fun initialValue(): SimpleDateFormat = SimpleDateFormat("M/d HH:mm", Locale.getDefault())
     }
@@ -1350,7 +1354,7 @@ object EspnParser {
                 val rawDate = ev.optString("gameDate", "")
                 val dateMs = parseIsoToMillis(rawDate)
                 val dateLabel = if (dateMs > 0L) {
-                    SimpleDateFormat("M/d", Locale.getDefault()).format(java.util.Date(dateMs))
+                    localDateFormatter.get()?.format(java.util.Date(dateMs)).orEmpty()
                 } else ""
                 val resultStr = ev.optString("gameResult", "").trim().uppercase(Locale.US)
                 val outcome = when {
@@ -1415,14 +1419,14 @@ object EspnParser {
         val events = root.optJSONArray("events") ?: JSONArray()
         val recent = mutableListOf<TeamScheduleGame>()
         val upcoming = mutableListOf<TeamScheduleGame>()
-        val dateFmt = SimpleDateFormat("M/d", Locale.getDefault())
-        val dateTimeFmt = SimpleDateFormat("M/d HH:mm", Locale.getDefault())
+        val dateFmt = localDateFormatter.get() ?: SimpleDateFormat("M/d", Locale.getDefault())
+        val dateTimeFmt = localDateTimeFormatter.get() ?: SimpleDateFormat("M/d HH:mm", Locale.getDefault())
 
         for (i in 0 until events.length()) {
             val ev = events.optJSONObject(i) ?: continue
             val evId = ev.optString("id", "").takeIf { it.isNotBlank() } ?: continue
             val comp = ev.optJSONArray("competitions")?.optJSONObject(0) ?: continue
-            val comps = comp.optJSONArray("competitions") ?: comp.optJSONArray("competitors") ?: continue
+            val comps = comp.optJSONArray("competitors") ?: continue
             val statusState = comp.optJSONObject("status")?.optJSONObject("type")?.optString("state", "pre") ?: "pre"
             val status = when (statusState) {
                 "in" -> MatchStatus.LIVE

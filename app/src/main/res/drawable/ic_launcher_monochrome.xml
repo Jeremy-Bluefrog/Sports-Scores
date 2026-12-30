@@ -2,18 +2,69 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
-    android:viewportWidth="1280"
-    android:viewportHeight="1280">
-    <group android:scaleX="0.75" android:scaleY="0.75" android:translateX="160" android:translateY="160">
-        <path
-            android:pathData="M454,325 L813,953"
-            android:strokeWidth="90"
-            android:strokeColor="#000000"
-            android:strokeLineCap="round" />
-        <path
-            android:pathData="M467,953 L826,325"
-            android:strokeWidth="90"
-            android:strokeColor="#000000"
-            android:strokeLineCap="round" />
+    android:viewportWidth="1215"
+    android:viewportHeight="1215">
+    <group
+        android:pivotX="607.5"
+        android:pivotY="607.5"
+        android:scaleX="0.68"
+        android:scaleY="0.68">
+        <group
+            android:translateX="-32.5"
+            android:translateY="-27.5">
+        <group
+            android:pivotX="640"
+            android:pivotY="635"
+            android:scaleX="1.04"
+            android:scaleY="0.97">
+            <!-- Left flag silhouette -->
+            <group
+                android:pivotX="535"
+                android:pivotY="466"
+                android:scaleX="1.09"
+                android:scaleY="1.09">
+                <clip-path android:pathData="M169,514C270,514 330,348 450,348H467L602,584H590C460,585 400,754 303,754Q288,754 280.7,740.9L161.4,527.1Q154,514 169,514Z" />
+                <path
+                    android:fillAlpha="0.45"
+                    android:fillColor="#FF000000"
+                    android:pathData="M169,514C270,514 330,348 450,348H467L602,584H590C460,585 400,754 303,754Q288,754 280.7,740.9L161.4,527.1Q154,514 169,514Z" />
+                <path
+                    android:fillColor="#FF000000"
+                    android:pathData="M0,300H223.5L372,553.5C326,596 282.5,639 215,640H0ZM372,553.5C417.5,510 465,467 540,466H700V800H512Z" />
+            </group>
+            <!-- Right flag silhouette -->
+            <group
+                android:pivotX="0"
+                android:pivotY="0"
+                android:scaleX="-1"
+                android:translateX="1280">
+                <group
+                    android:pivotX="535"
+                    android:pivotY="466"
+                    android:scaleX="1.09"
+                    android:scaleY="1.09">
+                    <clip-path android:pathData="M169,514C270,514 330,348 450,348H467L602,584H590C460,585 400,754 303,754Q288,754 280.7,740.9L161.4,527.1Q154,514 169,514Z" />
+                    <path
+                        android:fillColor="#FF000000"
+                        android:pathData="M169,514C270,514 330,348 450,348H467L602,584H590C460,585 400,754 303,754Q288,754 280.7,740.9L161.4,527.1Q154,514 169,514Z" />
+                    <path
+                        android:fillAlpha="0.45"
+                        android:fillColor="#FF000000"
+                        android:pathData="M0,300H223.5L372,553.5C326,596 282.5,639 215,640H0ZM372,553.5C417.5,510 465,467 540,466H700V800H512Z" />
+                </group>
+            </group>
+            <!-- Crossed poles -->
+            <path
+                android:pathData="M840.9,299.1L453.2,977.3"
+                android:strokeColor="#FF000000"
+                android:strokeLineCap="round"
+                android:strokeWidth="90" />
+            <path
+                android:pathData="M439.1,299.1L826.8,977.3"
+                android:strokeColor="#FF000000"
+                android:strokeLineCap="round"
+                android:strokeWidth="90" />
+        </group>
+        </group>
     </group>
 </vector>

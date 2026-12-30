@@ -5,9 +5,12 @@ import androidx.activity.compose.PredictiveBackHandler
 import android.content.Intent
 import androidx.core.net.toUri
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -81,6 +84,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -127,6 +131,7 @@ import com.example.data.model.RecentFormGame
 import com.example.data.model.TeamInfo
 import com.example.data.model.TeamStatRow
 import com.example.data.model.UserMatchPick
+import com.example.ui.components.AnimatedFollowBellIcon
 import com.example.ui.components.LiveVideoPlayerCard
 import com.example.ui.components.PlayerAvatar
 import com.example.ui.components.PredictiveBackContainer
@@ -170,6 +175,7 @@ fun MatchDetailScreen(
     isFollowed: Boolean,
     onBack: () -> Unit,
     onToggleFollow: (MatchItem) -> Unit,
+    routeMatchId: String = "",
     favoriteTeamKeys: Set<String> = emptySet(),
     onToggleFavoriteTeam: (teamId: String, leagueId: String, name: String, abbr: String, logoUrl: String?, colorHex: String?) -> Unit = { _, _, _, _, _, _ -> },
     reminderLeadMinutes: Int = 30,
@@ -233,10 +239,11 @@ fun MatchDetailScreen(
         enabled = enableInternalPredictiveBack && activeVideo == null,
         modifier = modifier
     ) {
+    val activeMatchId = match?.id ?: routeMatchId
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .sharedMatchContainer(match?.id ?: "none")
+            .sharedMatchContainer(activeMatchId)
             .background(MaterialTheme.colorScheme.background)
     ) {
         if (match == null) {
@@ -493,6 +500,11 @@ animationSpec = collapseMotionScheme.defaultSpatialSpec()
                             Box(
                                 modifier = Modifier
                                     .padding(bottom = 9.dp)
+                                    .animateItem(
+                                        fadeInSpec = motionScheme.defaultEffectsSpec(),
+                                        fadeOutSpec = motionScheme.fastEffectsSpec(),
+                                        placementSpec = motionScheme.defaultSpatialSpec()
+                                    )
                                     .graphicsLayer {
                                         if (size.height > 1f) videoHeightPx = size.height
                                     }
@@ -866,6 +878,26 @@ animationSpec = collapseMotionScheme.defaultSpatialSpec()
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.padding(bottom = 4.dp)
                             ) {
+                                val allBg by animateColorAsState(
+                                    targetValue = if (!showKeyPlaysOnly) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    animationSpec = motionScheme.fastEffectsSpec(),
+                                    label = "plays_all_bg"
+                                )
+                                val allFg by animateColorAsState(
+                                    targetValue = if (!showKeyPlaysOnly) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    animationSpec = motionScheme.fastEffectsSpec(),
+                                    label = "plays_all_fg"
+                                )
+                                val keyBg by animateColorAsState(
+                                    targetValue = if (showKeyPlaysOnly) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    animationSpec = motionScheme.fastEffectsSpec(),
+                                    label = "plays_key_bg"
+                                )
+                                val keyFg by animateColorAsState(
+                                    targetValue = if (showKeyPlaysOnly) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    animationSpec = motionScheme.fastEffectsSpec(),
+                                    label = "plays_key_fg"
+                                )
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
@@ -876,7 +908,7 @@ animationSpec = collapseMotionScheme.defaultSpatialSpec()
                                 ) {
                                     Surface(
                                         shape = CircleShape,
-                                        color = if (!showKeyPlaysOnly) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        color = allBg,
                                         modifier = Modifier.height(36.dp)
                                     ) {
                                         Box(
@@ -888,7 +920,7 @@ animationSpec = collapseMotionScheme.defaultSpatialSpec()
                                                 style = MaterialTheme.typography.labelLarge,
                                                 fontWeight = FontWeight.Bold,
                                                 maxLines = 2,
-                                                color = if (!showKeyPlaysOnly) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                                color = allFg
                                             )
                                         }
                                     }
@@ -903,7 +935,7 @@ animationSpec = collapseMotionScheme.defaultSpatialSpec()
                                 ) {
                                     Surface(
                                         shape = CircleShape,
-                                        color = if (showKeyPlaysOnly) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        color = keyBg,
                                         modifier = Modifier.height(36.dp)
                                     ) {
                                         Box(
@@ -915,7 +947,7 @@ animationSpec = collapseMotionScheme.defaultSpatialSpec()
                                                 style = MaterialTheme.typography.labelLarge,
                                                 fontWeight = FontWeight.Bold,
                                                 maxLines = 2,
-                                                color = if (showKeyPlaysOnly) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                                color = keyFg
                                             )
                                         }
                                     }
@@ -1173,6 +1205,11 @@ animationSpec = collapseMotionScheme.defaultSpatialSpec()
                                 }
                             }
                             if (match.status != MatchStatus.FINAL) {
+                                val pinRotation = animateFloatAsState(
+                                    targetValue = if (isPinnedLive) 0f else 42f,
+                                    animationSpec = motionScheme.fastSpatialSpec(),
+                                    label = "detail_pin_rot"
+                                )
                                 FilledTonalIconToggleButton(
                                     checked = isPinnedLive,
                                     onCheckedChange = { onTogglePinLive(match) },
@@ -1181,7 +1218,9 @@ animationSpec = collapseMotionScheme.defaultSpatialSpec()
                                     Icon(
                                         imageVector = Icons.Rounded.PushPin,
                                         contentDescription = if (isPinnedLive) extra.unpinLiveCd else extra.pinLiveCd,
-                                        modifier = Modifier.size(19.dp)
+                                        modifier = Modifier
+                                            .size(19.dp)
+                                            .graphicsLayer { rotationZ = pinRotation.value }
                                     )
                                 }
                             }
@@ -1205,10 +1244,12 @@ animationSpec = collapseMotionScheme.defaultSpatialSpec()
                                 onCheckedChange = { onToggleFollow(match) },
                                 modifier = Modifier.testTag("detail_follow_button")
                             ) {
-                                Icon(
-                                    imageVector = if (isFollowed) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsNone,
+                                AnimatedFollowBellIcon(
+                                    isFollowed = isFollowed,
                                     contentDescription = if (isFollowed) strings.removeFollowCd else strings.addFollowCd,
-                                    modifier = Modifier.size(20.dp)
+                                    activeTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    inactiveTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    iconSize = 20.dp
                                 )
                             }
                         }
@@ -1366,20 +1407,18 @@ animationSpec = collapseMotionScheme.defaultSpatialSpec()
                 }
             }
 
-            // Floating bottom gradient overhang when header is pinned above content
-            if (collapseFraction > 0.02f) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(14.dp)
-                        .alpha(collapseFraction)
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(bgColor, Color.Transparent)
-                            )
+            // Floating bottom gradient overhang faded strictly on GPU layer (zero insert/remove pop)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(14.dp)
+                    .graphicsLayer { alpha = collapseFraction }
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(bgColor, Color.Transparent)
                         )
-                )
-            }
+                    )
+            )
         }
     }
     }
@@ -1591,6 +1630,27 @@ private fun DetailTeamScoreColumn(
                 )
             }
             val favOnColor = contrastOnAccent(accent)
+            val favMotion = MaterialTheme.motionScheme
+            val favBg by animateColorAsState(
+                targetValue = if (isFavorite) accent else accent.copy(alpha = 0.16f),
+                animationSpec = favMotion.fastEffectsSpec(),
+                label = "detail_fav_bg"
+            )
+            val favFg by animateColorAsState(
+                targetValue = if (isFavorite) favOnColor else accent,
+                animationSpec = favMotion.fastEffectsSpec(),
+                label = "detail_fav_fg"
+            )
+            val favScale = remember { Animatable(1f) }
+            var favInit by remember { mutableStateOf(false) }
+            LaunchedEffect(isFavorite) {
+                if (!favInit) {
+                    favInit = true
+                    return@LaunchedEffect
+                }
+                favScale.animateTo(1.18f, favMotion.fastSpatialSpec())
+                favScale.animateTo(1f, favMotion.fastSpatialSpec())
+            }
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -1603,24 +1663,38 @@ private fun DetailTeamScoreColumn(
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = if (isFavorite) accent else accent.copy(alpha = 0.16f),
-                    modifier = Modifier.height(28.dp)
+                    color = favBg,
+                    modifier = Modifier
+                        .height(28.dp)
+                        .graphicsLayer {
+                            scaleX = favScale.value
+                            scaleY = favScale.value
+                        }
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.padding(horizontal = 11.dp)
                     ) {
-                        Icon(
-                            imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                            contentDescription = if (isFavorite) appStrings.removeFollowCd else appStrings.addFollowCd,
-                            tint = if (isFavorite) favOnColor else accent,
-                            modifier = Modifier.size(13.dp)
-                        )
+                        AnimatedContent(
+                            targetState = isFavorite,
+                            transitionSpec = {
+                                (scaleIn(favMotion.fastSpatialSpec(), initialScale = 0.6f) + fadeIn(favMotion.fastEffectsSpec()))
+                                    .togetherWith(scaleOut(favMotion.fastSpatialSpec(), targetScale = 0.6f) + fadeOut(favMotion.fastEffectsSpec()))
+                            },
+                            label = "detail_fav_heart"
+                        ) { fav ->
+                            Icon(
+                                imageVector = if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                contentDescription = if (fav) appStrings.removeFollowCd else appStrings.addFollowCd,
+                                tint = favFg,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
                         Text(
                             text = if (isFavorite) extraStrings.followedTeam else extraStrings.followTeam,
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (isFavorite) favOnColor else accent,
+                            color = favFg,
                             fontWeight = FontWeight.Bold,
                             maxLines = 2
                         )
@@ -1807,8 +1881,11 @@ private fun StatComparisonBar(
     modifier: Modifier = Modifier
 ) {
     val total = (stat.awayValue + stat.homeValue).coerceAtLeast(0.001f)
+    var revealed by remember(stat.label) { mutableStateOf(false) }
+    LaunchedEffect(stat.label) { revealed = true }
+    val targetAway = if (revealed) (stat.awayValue / total).coerceIn(0.05f, 0.95f) else 0.5f
     val awayRatio by animateFloatAsState(
-        targetValue = (stat.awayValue / total).coerceIn(0.05f, 0.95f),
+        targetValue = targetAway,
         animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
         label = "away_stat_bar"
     )
@@ -2142,6 +2219,16 @@ private fun BoxScoreTableCard(
                     groups.forEachIndexed { idx, group ->
                         val activeChip = idx == selectedIndex
                         val chipColor = if (idx == 0) awayColor else homeColor
+                        val chipBg by animateColorAsState(
+                            targetValue = if (activeChip) chipColor else chipColor.copy(alpha = 0.16f),
+                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                            label = "boxscore_chip_bg"
+                        )
+                        val chipFg by animateColorAsState(
+                            targetValue = if (activeChip) contrastOnAccent(chipColor) else chipColor,
+                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                            label = "boxscore_chip_fg"
+                        )
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
@@ -2151,7 +2238,7 @@ private fun BoxScoreTableCard(
                         ) {
                             Surface(
                                 shape = CircleShape,
-                                color = if (activeChip) chipColor else chipColor.copy(alpha = 0.16f),
+                                color = chipBg,
                                 modifier = Modifier.height(34.dp)
                             ) {
                                 Box(
@@ -2161,7 +2248,7 @@ private fun BoxScoreTableCard(
                                     Text(
                                         text = group.teamAbbr,
                                         style = MaterialTheme.typography.labelLarge,
-                                        color = if (activeChip) contrastOnAccent(chipColor) else chipColor,
+                                        color = chipFg,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 2
                                     )
@@ -2172,88 +2259,100 @@ private fun BoxScoreTableCard(
                 }
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(accentColor.copy(alpha = 0.12f))
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = extra.playerColumnLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = accentColor,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.width(158.dp)
-                )
-                Row(modifier = Modifier.horizontalScroll(hScroll)) {
-                    active.labels.forEach { label ->
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = accentColor,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center,
-                            maxLines = 2,
-                            softWrap = false,
-                            modifier = Modifier.width(54.dp)
-                        )
-                    }
-                }
-            }
-
-            Column(modifier = Modifier.fillMaxWidth()) {
-                active.players.forEachIndexed { idx, player ->
-                    val rowBg = if (idx % 2 == 0) Color.Transparent
-                    else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f)
+            val boxMotion = MaterialTheme.motionScheme
+            AnimatedContent(
+                targetState = selectedIndex,
+                transitionSpec = {
+                    val dir = if (targetState > initialState) 1 else -1
+                    (slideInHorizontally(boxMotion.fastSpatialSpec()) { dir * (it / 16) } + fadeIn(boxMotion.fastEffectsSpec()))
+                        .togetherWith(slideOutHorizontally(boxMotion.fastSpatialSpec()) { -dir * (it / 16) } + fadeOut(boxMotion.fastEffectsSpec()))
+                },
+                label = "boxscore_team_switch"
+            ) { animIdx ->
+                val shownGroup = groups[animIdx.coerceIn(0, groups.lastIndex)]
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(rowBg)
-                            .padding(horizontal = 16.dp, vertical = 9.dp),
+                            .background(accentColor.copy(alpha = 0.12f))
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.width(158.dp).padding(end = 8.dp)
-                        ) {
-                            PlayerAvatar(
-                                playerName = player.playerName,
-                                headshotUrl = player.headshotUrl,
-                                headshotUrls = player.headshotUrls,
-                                jerseyNumber = player.jerseyNumber,
-                                size = 36.dp
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = player.shortName,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (player.isStarter) FontWeight.Bold else FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 2
-                                )
-                                if (player.position.isNotBlank()) {
-                                    Text(
-                                        text = player.position,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 2
-                                    )
-                                }
-                            }
-                        }
+                        Text(
+                            text = extra.playerColumnLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = accentColor,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.width(158.dp)
+                        )
                         Row(modifier = Modifier.horizontalScroll(hScroll)) {
-                            player.stats.forEach { statVal ->
+                            shownGroup.labels.forEach { label ->
                                 Text(
-                                    text = statVal,
-                                    style = ClockMonoStyle,
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    text = label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = accentColor,
+                                    fontWeight = FontWeight.Bold,
                                     textAlign = TextAlign.Center,
                                     maxLines = 2,
                                     softWrap = false,
                                     modifier = Modifier.width(54.dp)
                                 )
+                            }
+                        }
+                    }
+
+                    shownGroup.players.forEachIndexed { idx, player ->
+                        val rowBg = if (idx % 2 == 0) Color.Transparent
+                        else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(rowBg)
+                                .padding(horizontal = 16.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.width(158.dp).padding(end = 8.dp)
+                            ) {
+                                PlayerAvatar(
+                                    playerName = player.playerName,
+                                    headshotUrl = player.headshotUrl,
+                                    headshotUrls = player.headshotUrls,
+                                    jerseyNumber = player.jerseyNumber,
+                                    size = 36.dp
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = player.shortName,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (player.isStarter) FontWeight.Bold else FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 2
+                                    )
+                                    if (player.position.isNotBlank()) {
+                                        Text(
+                                            text = player.position,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 2
+                                        )
+                                    }
+                                }
+                            }
+                            Row(modifier = Modifier.horizontalScroll(hScroll)) {
+                                player.stats.forEach { statVal ->
+                                    Text(
+                                        text = statVal,
+                                        style = ClockMonoStyle,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 2,
+                                        softWrap = false,
+                                        modifier = Modifier.width(54.dp)
+                                    )
+                                }
                             }
                         }
                     }

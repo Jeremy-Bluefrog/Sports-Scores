@@ -96,7 +96,30 @@ enum class SportLeague(
         val scoreboardFilterEntries: List<SportLeague> = listOf(ALL) + scoreboardLeagues
         val standingLeagues: List<SportLeague> = activeLeagues.filter { it.supportsStandings }
         val activeCategories: List<SportCategory> = SportCategory.entries.filter { it != SportCategory.ALL }
+        private val preferredDirectoryOrder: List<SportLeague> = listOf(
+            NBA, EPL, MLB, NFL, NHL, UCL, LALIGA, SERIEA, BUNDESLIGA, LIGUE1,
+            MLS, J1, KLEAGUE, WNBA, NCAAB, NCAAF, NRL
+        )
+        val directoryLeagues: List<SportLeague> =
+            (preferredDirectoryOrder + scoreboardLeagues.filter { !it.isIndividual && it.sportPath.isNotBlank() && it.leaguePath.isNotBlank() })
+                .distinct()
         fun fromId(id: String): SportLeague = entries.firstOrNull { it.id == id } ?: NBA
+        fun fromPath(sport: String?, league: String?): SportLeague? {
+            val s = sport?.trim()?.lowercase().orEmpty()
+            val l = league?.trim()?.lowercase().orEmpty()
+            if (l.isBlank()) return null
+            if (s.isNotBlank()) {
+                entries.firstOrNull {
+                    it != ALL && it.supportsScoreboard && !it.isIndividual &&
+                        it.sportPath.equals(s, ignoreCase = true) &&
+                        it.leaguePath.equals(l, ignoreCase = true)
+                }?.let { return it }
+            }
+            return entries.firstOrNull {
+                it != ALL && it.supportsScoreboard && !it.isIndividual &&
+                    it.leaguePath.equals(l, ignoreCase = true)
+            }
+        }
     }
 }
 
@@ -518,6 +541,19 @@ data class FavoriteTeam(
     val colorHex: String?,
     val createdAt: Long = System.currentTimeMillis()
 )
+
+@Immutable
+data class TeamDirectoryEntry(
+    val teamId: String,
+    val league: SportLeague,
+    val name: String,
+    val shortName: String,
+    val abbreviation: String,
+    val logoUrl: String?,
+    val colorHex: String?
+) {
+    val teamKey: String get() = "${league.id}_$teamId"
+}
 
 @Immutable
 data class NotificationRecord(

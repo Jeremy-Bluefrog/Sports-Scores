@@ -39,6 +39,13 @@ interface EspnApiService {
         @Query("limit") limit: Int = 18
     ): ResponseBody
 
+    @GET("apis/site/v2/sports/{sport}/{league}/teams")
+    suspend fun getTeams(
+        @Path("sport") sport: String,
+        @Path("league") league: String,
+        @Query("limit") limit: Int = 200
+    ): ResponseBody
+
     @GET("apis/site/v2/sports/{sport}/{league}/teams/{teamId}/schedule")
     suspend fun getTeamSchedule(
         @Path("sport") sport: String,
