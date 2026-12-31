@@ -87,7 +87,7 @@ class PulseScoreWidgetProvider : AppWidgetProvider() {
             if (prefs.getString(KEY_ROWS, null) == rowsJson) return
             prefs.edit {
                 putString(KEY_ROWS, rowsJson)
-                putString(KEY_UPDATED, updatedLabel.ifBlank { "即時" })
+                putString(KEY_UPDATED, updatedLabel.ifBlank { context.getString(R.string.widget_live_tag) })
             }
 
             refreshAllWidgets(context)

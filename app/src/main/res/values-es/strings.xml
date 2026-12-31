@@ -13,4 +13,7 @@
     <string name="widget_scores_desc">Consulta tus equipos favoritos y marcadores en vivo en la pantalla de inicio</string>
     <string name="widget_live_tag">EN VIVO</string>
     <string name="widget_empty_text">Abre Sports Scores para sincronizar los partidos de hoy</string>
+
+    <string name="calendar_reminder_note_format">Recordatorio sugerido: %1$d min antes</string>
+    <string name="calendar_no_app_toast">No se encontró una app de calendario</string>
 </resources>

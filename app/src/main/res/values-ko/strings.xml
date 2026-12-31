@@ -13,4 +13,7 @@
     <string name="widget_scores_desc">홈 화면에서 즐겨찾기 팀과 주요 경기 스코어를 실시간으로 확인하세요</string>
     <string name="widget_live_tag">실시간</string>
     <string name="widget_empty_text">Sports Scores를 열어 오늘 경기 스코어를 동기화하세요</string>
+
+    <string name="calendar_reminder_note_format">%1$d분 전 알림을 권장합니다</string>
+    <string name="calendar_no_app_toast">사용 가능한 캘린더 앱을 찾을 수 없습니다</string>
 </resources>

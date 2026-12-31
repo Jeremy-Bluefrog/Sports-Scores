@@ -486,7 +486,8 @@ fun TeamRosterAndInjuriesSection(
                 injuries.forEachIndexed { idx, inj ->
                     val isOut = inj.status.contains("Out", ignoreCase = true) ||
                         inj.status.contains("Injured", ignoreCase = true) ||
-                        inj.status.contains("缺陣")
+                        inj.status.contains("缺陣") ||
+                        inj.status.contains("缺阵")
                     Surface(
                         shape = segmentedListItemShape(idx, injuries.size),
                         color = MaterialTheme.colorScheme.surfaceContainer,

@@ -30,6 +30,9 @@ import com.example.data.remote.EspnApiService
 import com.example.data.repository.SportsRepository
 import com.example.notifications.LiveNotificationHelper
 import com.example.util.CalendarIntentHelper
+import com.example.util.RegionLeagueRecommender
+import com.example.util.RegionUiState
+import com.example.util.SportRegion
 import com.example.widget.PulseScoreWidgetProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -100,12 +103,15 @@ data class StandingsNewsUiState(
     val isLoadingLeaders: Boolean = false,
     val isLoadingRankings: Boolean = false,
     val isLoadingNews: Boolean = false,
+    val newsError: String? = null,
+    val recommendedNewsLeagues: List<SportLeague> = emptyList(),
     val errorMessage: String? = null
 )
 
 @Immutable
 data class TeamPickerUiState(
     val teamsByLeague: Map<SportLeague, List<TeamDirectoryEntry>> = emptyMap(),
+    val recommendedLeagues: List<SportLeague> = emptyList(),
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
     val searchQuery: String = "",
@@ -145,6 +151,9 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
     private val _snackbarMessage = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val snackbarMessage: SharedFlow<String> = _snackbarMessage.asSharedFlow()
 
+    private val _liveScoreHapticCue = MutableSharedFlow<com.example.util.ScoreHapticCue>(extraBufferCapacity = 4)
+    val liveScoreHapticCue: SharedFlow<com.example.util.ScoreHapticCue> = _liveScoreHapticCue.asSharedFlow()
+
     private val _notificationPermissionGranted = MutableStateFlow(
         LiveNotificationHelper.hasPermission(application)
     )
@@ -165,7 +174,12 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
     private val _teamScheduleState = MutableStateFlow(TeamScheduleUiState())
     val teamScheduleState: StateFlow<TeamScheduleUiState> = _teamScheduleState.asStateFlow()
 
-    private val _teamPickerState = MutableStateFlow(TeamPickerUiState())
+    private val _regionState = MutableStateFlow(RegionLeagueRecommender.loadInitialState(application))
+    val regionState: StateFlow<RegionUiState> = _regionState.asStateFlow()
+
+    private val _teamPickerState = MutableStateFlow(
+        TeamPickerUiState(recommendedLeagues = _regionState.value.activeRegion.teamDirectoryLeagues)
+    )
     val teamPickerState: StateFlow<TeamPickerUiState> = _teamPickerState.asStateFlow()
 
     val notificationLogs: StateFlow<List<NotificationRecord>> = repository.notificationLogsFlow
@@ -237,6 +251,20 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
             settings.map { it.autoPollSeconds }.distinctUntilChanged().collect {
                 startPolling()
             }
+        }
+        // Keep recommended news aligned when tracked teams' leagues change
+        viewModelScope.launch {
+            favoriteTeams
+                .map { list -> list.map { it.leagueId }.distinct().sorted() }
+                .distinctUntilChanged()
+                .collect {
+                    val rec = buildRecommendedNewsLeagues()
+                    val prevRec = _standingsNewsState.value.recommendedNewsLeagues
+                    _standingsNewsState.update { it.copy(recommendedNewsLeagues = rec) }
+                    if (prevRec.isNotEmpty() && prevRec != rec) {
+                        loadNews(SportLeague.ALL, forceRefresh = false)
+                    }
+                }
         }
     }
 
@@ -322,6 +350,50 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
                     consecutiveFailures = 0
                     lastFetchMillis = System.currentTimeMillis()
                     val timeStr = requireNotNull(timeFormatter.get()).format(lastFetchMillis)
+                    val prevMatches = _scoreboardState.value.matches
+                    if (requestedOffset == 0 &&
+                        prevMatches.isNotEmpty() &&
+                        !_scoreboardState.value.isInitialLoading &&
+                        matches.any { it.status == MatchStatus.LIVE }
+                    ) {
+                        val prevById = prevMatches.associateBy { it.id }
+                        val followedIds = followedMatches.value.map { it.matchId }.toSet()
+                        val favKeys = favoriteTeams.value.map { it.teamKey }.toSet()
+                        val openId = _detailState.value.detail?.match?.id
+                        var bestCue: com.example.util.ScoreHapticCue? = null
+                        for (curr in matches) {
+                            if (curr.status != MatchStatus.LIVE) continue
+                            val prev = prevById[curr.id] ?: continue
+                            val dAway = curr.awayTeam.score - prev.awayTeam.score
+                            val dHome = curr.homeTeam.score - prev.homeTeam.score
+                            if (dAway <= 0 && dHome <= 0) continue
+
+                            val isRelevant = followedIds.isEmpty() && favKeys.isEmpty() && openId == null ||
+                                curr.id == openId ||
+                                curr.id in followedIds ||
+                                "${curr.league.id}_${curr.awayTeam.id}" in favKeys ||
+                                "${curr.league.id}_${curr.homeTeam.id}" in favKeys
+                            if (!isRelevant) continue
+
+                            val prevDiff = prev.homeTeam.score - prev.awayTeam.score
+                            val currDiff = curr.homeTeam.score - curr.awayTeam.score
+                            val flipped = (prevDiff > 0 && currDiff < 0) || (prevDiff < 0 && currDiff > 0)
+                            val isGoalSport = curr.league.isSoccer ||
+                                curr.league.category == com.example.data.model.SportCategory.HOCKEY ||
+                                curr.league.category == com.example.data.model.SportCategory.BASEBALL
+                            val cue = when {
+                                flipped -> com.example.util.ScoreHapticCue.LEAD_CHANGE
+                                isGoalSport || maxOf(dAway, dHome) >= 3 -> com.example.util.ScoreHapticCue.GOAL
+                                else -> com.example.util.ScoreHapticCue.TICK
+                            }
+                            if (bestCue == null || cue.ordinal > bestCue.ordinal) {
+                                bestCue = cue
+                            }
+                        }
+                        if (bestCue != null) {
+                            _liveScoreHapticCue.tryEmit(bestCue)
+                        }
+                    }
                     _scoreboardState.update { state ->
                         state.copy(
                             matches = matches,
@@ -614,33 +686,105 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun loadNews(league: SportLeague, forceRefresh: Boolean = false) {
+    private fun buildRecommendedNewsLeagues(region: SportRegion = _regionState.value.activeRegion): List<SportLeague> {
+        val trackedLeagues = favoriteTeams.value
+            .map { SportLeague.fromId(it.leagueId) }
+            .filter {
+                it != SportLeague.ALL &&
+                    (com.example.data.remote.TaiwanSportsRssParser.isTaiwanRssLeague(it) ||
+                        (it.sportPath.isNotBlank() && it.leaguePath.isNotBlank()))
+            }
+        return (trackedLeagues + region.newsLeagues)
+            .filter {
+                it != SportLeague.ALL &&
+                    (com.example.data.remote.TaiwanSportsRssParser.isTaiwanRssLeague(it) ||
+                        (it.sportPath.isNotBlank() && it.leaguePath.isNotBlank()))
+            }
+            .distinct()
+            .take(10)
+    }
+
+    fun selectRegion(region: SportRegion?) {
+        val updated = RegionLeagueRecommender.saveManualRegion(getApplication(), region)
+        _regionState.value = updated
+        val recNews = buildRecommendedNewsLeagues(updated.activeRegion)
+        _teamPickerState.update { it.copy(recommendedLeagues = updated.activeRegion.teamDirectoryLeagues) }
+        _standingsNewsState.update { it.copy(recommendedNewsLeagues = recNews) }
+        loadTeamsForPicker(SportLeague.ALL, forceRefresh = false)
+        loadNews(SportLeague.ALL, forceRefresh = false)
+        val label = updated.activeRegion.displayName(com.example.ui.i18n.AppLanguage.resolve(settings.value.languageCode))
+        _snackbarMessage.tryEmit("已依 $label 更新推薦聯盟")
+    }
+
+    fun detectRegionViaLocation() {
+        if (_regionState.value.isLocating) return
+        _regionState.update { it.copy(isLocating = true, locationPermissionDenied = false) }
+        viewModelScope.launch {
+            RegionLeagueRecommender.resolveRegionFromCoarseLocation(getApplication())
+                .onSuccess { updated ->
+                    _regionState.value = updated
+                    val recNews = buildRecommendedNewsLeagues(updated.activeRegion)
+                    _teamPickerState.update { it.copy(recommendedLeagues = updated.activeRegion.teamDirectoryLeagues) }
+                    _standingsNewsState.update { it.copy(recommendedNewsLeagues = recNews) }
+                    loadTeamsForPicker(SportLeague.ALL, forceRefresh = false)
+                    loadNews(SportLeague.ALL, forceRefresh = false)
+                    val label = updated.activeRegion.displayName(com.example.ui.i18n.AppLanguage.resolve(settings.value.languageCode))
+                    _snackbarMessage.tryEmit("已定位至 $label，已更新推薦聯盟")
+                }
+                .onFailure { err ->
+                    val denied = err is SecurityException
+                    _regionState.update { it.copy(isLocating = false, locationPermissionDenied = denied) }
+                    _snackbarMessage.tryEmit(if (denied) "未授權位置權限，可手動選擇地區" else "暫時無法取得位置，已保留目前地區")
+                }
+        }
+    }
+
+    fun markLocationPermissionDenied() {
+        _regionState.update { it.copy(isLocating = false, locationPermissionDenied = true) }
+    }
+
+    fun loadNews(league: SportLeague = SportLeague.ALL, forceRefresh: Boolean = false) {
+        val recommended = buildRecommendedNewsLeagues()
+        val effectiveLeague = if (league == SportLeague.ALL) SportLeague.ALL else league
         _standingsNewsState.update {
             it.copy(
-                selectedNewsLeague = league,
+                selectedNewsLeague = effectiveLeague,
+                recommendedNewsLeagues = recommended,
                 // Switching leagues: clear old articles/videos instead of
                 // presenting them as the new league's feed.
-                news = if (it.selectedNewsLeague == league) it.news else emptyList(),
-                videos = if (it.selectedNewsLeague == league) it.videos else emptyList(),
-                isLoadingNews = true
+                news = if (it.selectedNewsLeague == effectiveLeague) it.news else emptyList(),
+                videos = if (it.selectedNewsLeague == effectiveLeague) it.videos else emptyList(),
+                isLoadingNews = true,
+                newsError = null
             )
         }
         newsLoadJob?.cancel()
         newsLoadJob = viewModelScope.launch {
-            repository.fetchNewsAndVideos(league, forceRefresh = forceRefresh)
+            repository.fetchNewsAndVideos(
+                league = effectiveLeague,
+                forceRefresh = forceRefresh,
+                recommendedLeagues = if (effectiveLeague == SportLeague.ALL) recommended else null
+            )
                 .onSuccess { (articles, vids) ->
-                    if (_standingsNewsState.value.selectedNewsLeague != league) return@onSuccess
+                    if (_standingsNewsState.value.selectedNewsLeague != effectiveLeague) return@onSuccess
                     _standingsNewsState.update {
                         it.copy(
                             news = articles,
                             videos = vids,
-                            isLoadingNews = false
+                            recommendedNewsLeagues = recommended,
+                            isLoadingNews = false,
+                            newsError = null
                         )
                     }
                 }
                 .onFailure {
-                    if (_standingsNewsState.value.selectedNewsLeague != league) return@onFailure
-                    _standingsNewsState.update { it.copy(isLoadingNews = false) }
+                    if (_standingsNewsState.value.selectedNewsLeague != effectiveLeague) return@onFailure
+                    _standingsNewsState.update {
+                        it.copy(
+                            isLoadingNews = false,
+                            newsError = if (it.news.isEmpty() && it.videos.isEmpty()) "無法載入新聞，請檢查網路後重試" else null
+                        )
+                    }
                     _snackbarMessage.tryEmit("無法載入新聞，請檢查網路後重試")
                 }
         }
@@ -793,18 +937,13 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun loadTeamsForPicker(@Suppress("UNUSED_PARAMETER") league: SportLeague = SportLeague.ALL, forceRefresh: Boolean = false) {
-        val coreLeagues = listOf(
-            SportLeague.NBA,
-            SportLeague.EPL,
-            SportLeague.MLB,
-            SportLeague.NFL,
-            SportLeague.NHL
-        )
+        val coreLeagues = _regionState.value.activeRegion.teamDirectoryLeagues.distinct()
         val missing = if (forceRefresh) {
             coreLeagues
         } else {
             coreLeagues.filter { _teamPickerState.value.teamsByLeague[it].isNullOrEmpty() }
         }
+        _teamPickerState.update { it.copy(recommendedLeagues = coreLeagues) }
         if (missing.isEmpty()) {
             _teamPickerState.update { it.copy(isLoading = false, errorMessage = null) }
             return
@@ -827,6 +966,7 @@ class PulseSportViewModel(application: Application) : AndroidViewModel(applicati
                 }
                 current.copy(
                     teamsByLeague = merged,
+                    recommendedLeagues = coreLeagues,
                     isLoading = false,
                     errorMessage = if (merged.isEmpty()) "無法載入球隊名單，請稍後重試" else null
                 )

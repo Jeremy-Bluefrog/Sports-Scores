@@ -37,12 +37,16 @@ import com.example.data.remote.EspnApiService
 import com.example.data.remote.EspnExtrasParser
 import com.example.data.remote.EspnParser
 import com.example.data.remote.SwimmingRssParser
+import com.example.data.remote.TaiwanSportsRssParser
+import com.example.data.remote.TpblClient
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -88,7 +92,14 @@ class SportsRepository(
     private val rankingsCache = ConcurrentHashMap<String, CacheEntry<List<TeamRankingEntry>>>()
     private val teamDirectoryCache = ConcurrentHashMap<String, CacheEntry<List<TeamDirectoryEntry>>>()
     private val teamSearchCache = ConcurrentHashMap<String, CacheEntry<Pair<String?, List<TeamDirectoryEntry>>>>()
+    private val tpblClient = TpblClient(api)
     private val translationCache = ConcurrentHashMap<String, NewsTranslation>()
+    @Volatile
+    private var taiwanRssCache: CacheEntry<List<List<NewsArticle>>>? = null
+    @Volatile
+    private var swimmingRssCache: CacheEntry<List<List<NewsArticle>>>? = null
+    private val taiwanRssMutex = Mutex()
+    private val swimmingRssMutex = Mutex()
 
     private val ymdFormatter = object : ThreadLocal<SimpleDateFormat>() {
         override fun initialValue(): SimpleDateFormat = SimpleDateFormat("yyyyMMdd", Locale.US)
@@ -107,8 +118,11 @@ class SportsRepository(
         teamDirectoryCache.clear()
         teamSearchCache.clear()
         translationCache.clear()
+        taiwanRssCache = null
+        swimmingRssCache = null
         lastLeagueResults.clear()
         lastLeagueFetchMillis.clear()
+        tpblClient.clearCaches()
     }
 
     fun getCachedScoreboardForDate(dateParam: String?): List<MatchItem>? {
@@ -275,6 +289,13 @@ class SportsRepository(
                     leaguesToFetch.map { league ->
                         async { fetchGate.withPermit {
                             try {
+                                if (league == SportLeague.TPBL) {
+                                    val tpblMatches = tpblClient.fetchScoreboardForDate(dateParam, forceRefresh)
+                                    return@withPermit league to tpblMatches
+                                }
+                                if (league.sportPath.isBlank() || league.leaguePath.isBlank()) {
+                                    return@withPermit league to emptyList()
+                                }
                                 val raw = api.getScoreboard(league.sportPath, league.leaguePath, dateParam, cacheControl = cacheControl).use { it.string() }
                                 var parsed = EspnParser.parseScoreboard(raw, league)
                                     ?: throw IllegalStateException("ESPN error payload for ${league.id}")
@@ -481,6 +502,9 @@ class SportsRepository(
                         return@withContext Result.success(cached.data.copy(match = match))
                     }
                 }
+                if (match.league == SportLeague.TPBL) {
+                    return@withContext Result.success(tpblClient.buildMatchDetail(match))
+                }
                 val rawEventId = match.id.substringAfter('_')
                 val raw = api.getMatchSummary(
                     match.league.sportPath,
@@ -518,6 +542,13 @@ class SportsRepository(
                         return@withContext Result.success(cached.data)
                     }
                 }
+                if (target == SportLeague.TPBL) {
+                    val tpblStandings = tpblClient.fetchStandings(forceRefresh)
+                    if (tpblStandings.isNotEmpty()) {
+                        standingsCache[target.id] = CacheEntry(tpblStandings, now + STANDINGS_TTL_MS)
+                    }
+                    return@withContext Result.success(tpblStandings)
+                }
                 val raw = api.getStandings(
                     target.sportPath,
                     target.leaguePath,
@@ -537,13 +568,42 @@ class SportsRepository(
 
     suspend fun fetchNewsAndVideos(
         league: SportLeague,
-        forceRefresh: Boolean = false
+        forceRefresh: Boolean = false,
+        recommendedLeagues: List<SportLeague>? = null
     ): Result<Pair<List<NewsArticle>, List<HighlightVideo>>> =
         withContext(Dispatchers.IO) {
+            val targetLeagues = if (league == SportLeague.ALL) {
+                (recommendedLeagues?.takeIf { it.isNotEmpty() } ?: listOf(
+                    SportLeague.NBA,
+                    SportLeague.MLB,
+                    SportLeague.EPL,
+                    SportLeague.UCL,
+                    SportLeague.F1,
+                    SportLeague.ATP,
+                    SportLeague.UFC,
+                    SportLeague.J1,
+                    SportLeague.LALIGA,
+                    SportLeague.PGA
+                )).filter {
+                    it != SportLeague.ALL &&
+                        (TaiwanSportsRssParser.isTaiwanRssLeague(it) ||
+                            (it.sportPath.isNotBlank() && it.leaguePath.isNotBlank()))
+                }
+                    .distinct()
+                    .take(10)
+            } else {
+                listOf(league)
+            }
+            val cacheKey = if (league == SportLeague.ALL) {
+                "all_" + targetLeagues.joinToString(",") { it.id }
+            } else {
+                league.id
+            }
+            val staleCached = newsCache[cacheKey]?.data
             try {
                 val now = System.currentTimeMillis()
                 if (!forceRefresh) {
-                    val cached = newsCache[league.id]
+                    val cached = newsCache[cacheKey]
                     if (cached != null && cached.isFresh(now)) {
                         return@withContext Result.success(cached.data)
                     }
@@ -554,59 +614,96 @@ class SportsRepository(
                     val articles = interleaveRoundRobin(swimLists).distinctBy { it.articleUrl ?: it.headline }
                     val pair = articles to emptyList<HighlightVideo>()
                     if (articles.isNotEmpty()) {
-                        newsCache[league.id] = CacheEntry(pair, now + NEWS_TTL_MS)
+                        newsCache[cacheKey] = CacheEntry(pair, now + NEWS_TTL_MS)
+                        return@withContext Result.success(pair)
                     }
-                    return@withContext Result.success(pair)
+                    return@withContext if (staleCached != null) {
+                        Result.success(staleCached)
+                    } else {
+                        Result.failure(IllegalStateException("無法連線至游泳新聞來源"))
+                    }
                 }
 
-                val targetLeagues = if (league == SportLeague.ALL) {
-                    listOf(
-                        SportLeague.EPL,
-                        SportLeague.NBA,
-                        SportLeague.MLB,
-                        SportLeague.NFL,
-                        SportLeague.NHL,
-                        SportLeague.F1,
-                        SportLeague.UFC,
-                        SportLeague.ATP,
-                        SportLeague.PGA,
-                        SportLeague.NCAAW_VB,
-                        SportLeague.NRL
-                    )
-                } else {
-                    listOf(league)
+                if (TaiwanSportsRssParser.isTaiwanRssLeague(league)) {
+                    val allTw = interleaveRoundRobin(fetchTaiwanSportsNews(maxPerFeed = 30, forceRefresh = forceRefresh))
+                    val filtered = if (league == SportLeague.TW_SPORTS) {
+                        allTw
+                    } else {
+                        allTw.filter { it.league == league }
+                    }.distinctBy { it.articleUrl ?: it.headline }
+                    val pair = filtered to emptyList<HighlightVideo>()
+                    if (allTw.isNotEmpty()) {
+                        newsCache[cacheKey] = CacheEntry(pair, now + NEWS_TTL_MS)
+                        return@withContext Result.success(pair)
+                    }
+                    return@withContext if (staleCached != null) {
+                        Result.success(staleCached)
+                    } else {
+                        Result.failure(IllegalStateException("無法連線至台灣體育新聞來源"))
+                    }
                 }
+
+                if (targetLeagues.isEmpty()) {
+                    return@withContext if (staleCached != null) Result.success(staleCached)
+                    else Result.success(emptyList<NewsArticle>() to emptyList())
+                }
+
+                val espnTargets = targetLeagues.filter { it.sportPath.isNotBlank() && it.leaguePath.isNotBlank() }
+                val twTargets = targetLeagues.filter { TaiwanSportsRssParser.isTaiwanRssLeague(it) }.toSet()
+
+                val newsGate = Semaphore(6)
                 val pairs = coroutineScope {
-                    val espnJobs = targetLeagues.map { lg ->
+                    val espnJobs = espnTargets.map { lg ->
                         async {
-                            try {
-                                val raw = api.getNews(
-                                    lg.sportPath,
-                                    lg.leaguePath,
-                                    limit = if (league == SportLeague.ALL) 5 else 15,
-                                    cacheControl = if (forceRefresh) "no-cache" else null
-                                ).use { it.string() }
-                                EspnParser.parseNews(raw, lg)
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (_: Exception) {
-                                null
+                            newsGate.withPermit {
+                                try {
+                                    val raw = api.getNews(
+                                        lg.sportPath,
+                                        lg.leaguePath,
+                                        limit = if (league == SportLeague.ALL) 6 else 15,
+                                        cacheControl = if (forceRefresh) "no-cache" else null
+                                    ).use { it.string() }
+                                    EspnParser.parseNews(raw, lg)
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    null
+                                }
                             }
                         }
                     }
-                    val swimJob = if (league == SportLeague.ALL) {
+                    val twJob = if (twTargets.isNotEmpty()) {
                         async {
-                            val combined = interleaveRoundRobin(fetchSwimmingNews(maxPerFeed = 4))
+                            val combined = interleaveRoundRobin(fetchTaiwanSportsNews(maxPerFeed = 24, forceRefresh = forceRefresh))
+                            if (combined.isEmpty()) {
+                                null
+                            } else {
+                                val allowAllTw = SportLeague.TW_SPORTS in twTargets
+                                val picked = if (allowAllTw) combined else combined.filter { it.league in twTargets }
+                                if (picked.isEmpty()) null else picked.take(18) to emptyList<HighlightVideo>()
+                            }
+                        }
+                    } else null
+                    val includeSwim = league == SportLeague.ALL &&
+                        (recommendedLeagues?.contains(SportLeague.SWIMMING) == true)
+                    val swimJob = if (includeSwim) {
+                        async {
+                            val combined = interleaveRoundRobin(fetchSwimmingNews(maxPerFeed = 4, forceRefresh = forceRefresh))
                             if (combined.isEmpty()) null
                             else combined to emptyList<HighlightVideo>()
                         }
                     } else null
                     val results = espnJobs.awaitAll().toMutableList()
+                    twJob?.let { results.add(it.await()) }
                     swimJob?.let { results.add(it.await()) }
                     results
                 }
                 if (pairs.all { it == null }) {
-                    return@withContext Result.failure(IllegalStateException("無法連線至新聞伺服器"))
+                    return@withContext if (staleCached != null) {
+                        Result.success(staleCached)
+                    } else {
+                        Result.failure(IllegalStateException("無法連線至新聞伺服器"))
+                    }
                 }
                 val articles = pairs.filterNotNull().flatMap { it.first }
                     .distinctBy { it.articleUrl ?: it.headline }
@@ -614,33 +711,87 @@ class SportsRepository(
                 val videos = interleaveRoundRobin(pairs.filterNotNull().map { it.second }).distinctBy { it.id }
                 val pair = articles to videos
                 if (articles.isNotEmpty() || videos.isNotEmpty()) {
-                    newsCache[league.id] = CacheEntry(pair, now + NEWS_TTL_MS)
+                    newsCache[cacheKey] = CacheEntry(pair, now + NEWS_TTL_MS)
+                    Result.success(pair)
+                } else if (staleCached != null) {
+                    Result.success(staleCached)
+                } else {
+                    Result.success(pair)
                 }
-                Result.success(pair)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Result.failure(e)
+                if (staleCached != null) Result.success(staleCached)
+                else Result.failure(e)
             }
         }
 
-    private suspend fun fetchSwimmingNews(maxPerFeed: Int): List<List<NewsArticle>> = coroutineScope {
-        val feeds = listOf(
-            "swam" to SwimmingRssParser.SWIMSWAM_FEED_URL,
-            "swm" to SwimmingRssParser.SWIMMING_WORLD_FEED_URL
-        )
-        feeds.map { (tag, url) ->
-            async {
-                try {
-                    val xml = api.fetchRawUrl(url).use { it.string() }
-                    SwimmingRssParser.parse(xml, sourceTag = tag, maxItems = maxPerFeed)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    emptyList()
-                }
+    private suspend fun fetchSwimmingNews(
+        maxPerFeed: Int,
+        forceRefresh: Boolean = false
+    ): List<List<NewsArticle>> = swimmingRssMutex.withLock {
+        val now = System.currentTimeMillis()
+        if (!forceRefresh) {
+            swimmingRssCache?.takeIf { it.isFresh(now) }?.let { cached ->
+                return@withLock cached.data.map { it.take(maxPerFeed) }
             }
-        }.awaitAll()
+        }
+        val fetched = coroutineScope {
+            val feeds = listOf(
+                "swam" to SwimmingRssParser.SWIMSWAM_FEED_URL,
+                "swm" to SwimmingRssParser.SWIMMING_WORLD_FEED_URL
+            )
+            feeds.map { (tag, url) ->
+                async {
+                    try {
+                        val xml = api.fetchRawUrl(url).use { it.string() }
+                        SwimmingRssParser.parse(xml, sourceTag = tag, maxItems = maxOf(maxPerFeed, 20))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                }
+            }.awaitAll()
+        }
+        if (fetched.any { it.isNotEmpty() }) {
+            swimmingRssCache = CacheEntry(fetched, System.currentTimeMillis() + NEWS_TTL_MS)
+        }
+        fetched.map { it.take(maxPerFeed) }
+    }
+
+    private suspend fun fetchTaiwanSportsNews(
+        maxPerFeed: Int,
+        forceRefresh: Boolean = false
+    ): List<List<NewsArticle>> = taiwanRssMutex.withLock {
+        val now = System.currentTimeMillis()
+        if (!forceRefresh) {
+            taiwanRssCache?.takeIf { it.isFresh(now) }?.let { cached ->
+                return@withLock cached.data.map { it.take(maxPerFeed) }
+            }
+        }
+        val fetched = coroutineScope {
+            val feeds = listOf(
+                "ltn" to TaiwanSportsRssParser.LTN_SPORTS_FEED_URL,
+                "cna" to TaiwanSportsRssParser.CNA_SPORTS_FEED_URL
+            )
+            feeds.map { (tag, url) ->
+                async {
+                    try {
+                        val xml = api.fetchRawUrl(url).use { it.string() }
+                        TaiwanSportsRssParser.parse(xml, sourceTag = tag, maxItems = maxOf(maxPerFeed, 30))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                }
+            }.awaitAll()
+        }
+        if (fetched.any { it.isNotEmpty() }) {
+            taiwanRssCache = CacheEntry(fetched, System.currentTimeMillis() + NEWS_TTL_MS)
+        }
+        fetched.map { it.take(maxPerFeed) }
     }
 
     private fun <T> interleaveRoundRobin(lists: List<List<T>>): List<T> {
@@ -789,6 +940,16 @@ class SportsRepository(
             return@withContext Result.success(it.data)
         }
         try {
+            if (league == SportLeague.TPBL) {
+                val tpblSchedule = tpblClient.fetchTeamSchedule(
+                    teamId = row.teamId,
+                    fallbackName = row.teamName,
+                    fallbackAbbr = row.abbreviation,
+                    fallbackLogo = row.logoUrl
+                )
+                teamScheduleCache[cacheKey] = CacheEntry(tpblSchedule, now + STANDINGS_TTL_MS)
+                return@withContext Result.success(tpblSchedule)
+            }
             coroutineScope {
                 val scheduleDef = async {
                     api.getTeamSchedule(league.sportPath, league.leaguePath, row.teamId).use { it.string() }
@@ -856,6 +1017,25 @@ class SportsRepository(
         league: SportLeague,
         forceRefresh: Boolean = false
     ): Result<List<TeamDirectoryEntry>> = withContext(Dispatchers.IO) {
+        if (league == SportLeague.TPBL) {
+            val now = System.currentTimeMillis()
+            if (!forceRefresh) {
+                teamDirectoryCache[league.id]?.takeIf { it.isFresh(now) }?.let {
+                    return@withContext Result.success(it.data)
+                }
+            }
+            return@withContext try {
+                val parsed = tpblClient.fetchTeams(forceRefresh)
+                if (parsed.isNotEmpty()) {
+                    teamDirectoryCache[league.id] = CacheEntry(parsed, now + TEAM_DIRECTORY_TTL_MS)
+                }
+                Result.success(parsed)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
         if (league == SportLeague.ALL || league.sportPath.isBlank() || league.leaguePath.isBlank()) {
             return@withContext Result.success(emptyList())
         }
@@ -901,6 +1081,7 @@ class SportsRepository(
             }
         }
         try {
+            val localTpblMatches = tpblClient.searchLocalTeams(trimmed)
             val hasNonAscii = trimmed.any { it.code > 127 }
             val translatedQuery = if (hasNonAscii) {
                 runCatchingCancellable { translateTextViaGoogle(trimmed, "en").first }
@@ -912,18 +1093,20 @@ class SportsRepository(
             val effectiveQuery = translatedQuery ?: trimmed
             val encoded = Uri.encode(effectiveQuery)
             val url = "https://site.web.api.espn.com/apis/common/v3/search?region=us&lang=en&query=$encoded&limit=30&mode=prefix&type=team"
-            val raw = api.fetchRawUrl(url).use { it.string() }
-            var results = EspnExtrasParser.parseTeamSearchResults(raw)
-
-            // If translated query returned empty and it differed from the original, also try raw query directly.
-            if (results.isEmpty() && translatedQuery != null) {
-                val rawUrl = "https://site.web.api.espn.com/apis/common/v3/search?region=us&lang=en&query=${Uri.encode(trimmed)}&limit=30&mode=prefix&type=team"
-                val retryJson = runCatchingCancellable { api.fetchRawUrl(rawUrl).use { it.string() } }.getOrNull()
-                if (!retryJson.isNullOrBlank()) {
-                    results = runCatching { EspnExtrasParser.parseTeamSearchResults(retryJson) }.getOrDefault(emptyList())
+            val remoteResults = runCatchingCancellable {
+                val raw = api.fetchRawUrl(url).use { it.string() }
+                var parsed = EspnExtrasParser.parseTeamSearchResults(raw)
+                if (parsed.isEmpty() && translatedQuery != null) {
+                    val rawUrl = "https://site.web.api.espn.com/apis/common/v3/search?region=us&lang=en&query=${Uri.encode(trimmed)}&limit=30&mode=prefix&type=team"
+                    val retryJson = runCatchingCancellable { api.fetchRawUrl(rawUrl).use { it.string() } }.getOrNull()
+                    if (!retryJson.isNullOrBlank()) {
+                        parsed = runCatching { EspnExtrasParser.parseTeamSearchResults(retryJson) }.getOrDefault(emptyList())
+                    }
                 }
-            }
+                parsed
+            }.getOrElse { emptyList() }
 
+            val results = (localTpblMatches + remoteResults).distinctBy { it.teamKey }
             val payload = translatedQuery to results
             // Empty results are not cached: a transient ESPN empty reply
             // must not hide teams for the next search.
@@ -943,6 +1126,9 @@ class SportsRepository(
         forceRefresh: Boolean = false
     ): Result<List<LeagueLeaderGroup>> = withContext(Dispatchers.IO) {
         val target = if (league == SportLeague.ALL) SportLeague.NBA else league
+        if (target.sportPath.isBlank() || target.leaguePath.isBlank()) {
+            return@withContext Result.success(emptyList())
+        }
         val now = System.currentTimeMillis()
         if (!forceRefresh) {
             leadersCache[target.id]?.takeIf { it.isFresh(now) }?.let {
@@ -967,6 +1153,9 @@ class SportsRepository(
         league: SportLeague,
         forceRefresh: Boolean = false
     ): Result<List<TeamRankingEntry>> = withContext(Dispatchers.IO) {
+        if (league.sportPath.isBlank() || league.leaguePath.isBlank()) {
+            return@withContext Result.success(emptyList())
+        }
         val now = System.currentTimeMillis()
         if (!forceRefresh) {
             rankingsCache[league.id]?.takeIf { it.isFresh(now) }?.let {

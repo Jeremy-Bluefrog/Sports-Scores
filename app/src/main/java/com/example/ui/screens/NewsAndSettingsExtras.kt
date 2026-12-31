@@ -49,6 +49,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
@@ -143,7 +144,10 @@ fun BorderlessSearchField(
                 )
             }
             if (query.isNotEmpty()) {
-                IconButton(onClick = { onQueryChange("") }) {
+                IconButton(
+                    onClick = { onQueryChange("") },
+                    shapes = IconButtonDefaults.shapes()
+                ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = extra.clearSearchCd,
@@ -155,7 +159,7 @@ fun BorderlessSearchField(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun QuietHoursSettingsCard(
     settings: AlertSettings,
@@ -247,60 +251,50 @@ fun QuietHoursSettingsCard(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(extra.quietHoursStart, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         startHours.forEach { h ->
                             val selected = settings.quietStartHour == h
-                            Box(
-                                modifier = Modifier
-                                    .height(48.dp)
-                                    .clip(CircleShape)
-                                    .selectable(selected = selected, role = Role.RadioButton) {
-                                        onUpdate { it.copy(quietStartHour = h) }
-                                    },
-                                contentAlignment = Alignment.Center
+                            ToggleButton(
+                                checked = selected,
+                                onCheckedChange = { onUpdate { it.copy(quietStartHour = h) } },
+                                shapes = ToggleButtonDefaults.shapesFor(36.dp),
+                                colors = ToggleButtonDefaults.colors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    checkedContainerColor = MaterialTheme.colorScheme.primary,
+                                    checkedContentColor = MaterialTheme.colorScheme.onPrimary
+                                ),
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                modifier = Modifier.minimumInteractiveComponentSize()
                             ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    modifier = Modifier.height(34.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
-                                        Text(
-                                            text = String.format(locale, "%02d:00", h),
-                                            style = ClockMonoStyle,
-                                            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
+                                Text(
+                                    text = String.format(locale, "%02d:00", h),
+                                    style = ClockMonoStyle
+                                )
                             }
                         }
                     }
                     Text(extra.quietHoursEnd, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         endHours.forEach { h ->
                             val selected = settings.quietEndHour == h
-                            Box(
-                                modifier = Modifier
-                                    .height(48.dp)
-                                    .clip(CircleShape)
-                                    .selectable(selected = selected, role = Role.RadioButton) {
-                                        onUpdate { it.copy(quietEndHour = h) }
-                                    },
-                                contentAlignment = Alignment.Center
+                            ToggleButton(
+                                checked = selected,
+                                onCheckedChange = { onUpdate { it.copy(quietEndHour = h) } },
+                                shapes = ToggleButtonDefaults.shapesFor(36.dp),
+                                colors = ToggleButtonDefaults.colors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    checkedContainerColor = MaterialTheme.colorScheme.primary,
+                                    checkedContentColor = MaterialTheme.colorScheme.onPrimary
+                                ),
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                modifier = Modifier.minimumInteractiveComponentSize()
                             ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    modifier = Modifier.height(34.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
-                                        Text(
-                                            text = String.format(locale, "%02d:00", h),
-                                            style = ClockMonoStyle,
-                                            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
+                                Text(
+                                    text = String.format(locale, "%02d:00", h),
+                                    style = ClockMonoStyle
+                                )
                             }
                         }
                     }
@@ -500,6 +494,7 @@ fun UnifiedTeamScheduleSheet(
                                 info?.colorHex
                             )
                         },
+                        shapes = IconButtonDefaults.toggleableShapes(),
                         colors = IconButtonDefaults.filledTonalIconToggleButtonColors(
                             checkedContainerColor = teamAccent,
                             checkedContentColor = contrastOnAccent(teamAccent)
@@ -532,39 +527,56 @@ fun UnifiedTeamScheduleSheet(
                 }
                 info != null -> {
                     val tabTitles = listOf(extra.tabUpcomingSchedule, extra.tabRecentResults, extra.tabRosterInjuries)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val tabInteractions = remember(tabTitles.size) { List(tabTitles.size) { MutableInteractionSource() } }
+                    ButtonGroup(
+                        modifier = Modifier.fillMaxWidth(),
+                        overflowIndicator = { menuState -> ButtonGroupDefaults.OverflowIndicator(menuState = menuState) }
+                    ) {
                         tabTitles.forEachIndexed { idx, label ->
                             val selected = sheetTab == idx
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .clip(CircleShape)
-                                    .selectable(selected = selected, role = Role.Tab) { sheetTab = idx },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = if (selected) teamAccent else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(38.dp)
-                                ) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier.padding(horizontal = 8.dp)
+                            customItem(
+                                buttonGroupContent = {
+                                    ToggleButton(
+                                        checked = selected,
+                                        onCheckedChange = { if (it) sheetTab = idx },
+                                        shapes = when (idx) {
+                                            0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                            tabTitles.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                            else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                                        },
+                                        colors = ToggleButtonDefaults.colors(
+                                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            checkedContainerColor = teamAccent,
+                                            checkedContentColor = contrastOnAccent(teamAccent)
+                                        ),
+                                        interactionSource = tabInteractions[idx],
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .animateWidth(tabInteractions[idx])
                                     ) {
                                         Text(
                                             text = label,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = if (selected) contrastOnAccent(teamAccent) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            style = if (selected) {
+                                                MaterialTheme.typography.labelMediumEmphasized
+                                            } else {
+                                                MaterialTheme.typography.labelMedium
+                                            },
                                             maxLines = 2,
                                             overflow = TextOverflow.Visible
                                         )
                                     }
+                                },
+                                menuContent = { menu ->
+                                    DropdownMenuItem(
+                                        text = { Text(label) },
+                                        onClick = {
+                                            sheetTab = idx
+                                            menu.dismiss()
+                                        }
+                                    )
                                 }
-                            }
+                            )
                         }
                     }
 
@@ -691,7 +703,10 @@ private fun UnifiedScheduleGameRow(
                 }
                 if (onAddToCalendar != null) {
                     val extra = extraStrings
-                    FilledTonalIconButton(onClick = onAddToCalendar) {
+                    FilledTonalIconButton(
+                        onClick = onAddToCalendar,
+                        shapes = IconButtonDefaults.shapes()
+                    ) {
                         Icon(Icons.Rounded.Event, contentDescription = extra.addToCalendarCd, tint = teamAccent, modifier = Modifier.size(20.dp))
                     }
                 }

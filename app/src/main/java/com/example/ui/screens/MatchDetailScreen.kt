@@ -3,7 +3,7 @@ package com.example.ui.screens
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
 import android.content.Intent
-import androidx.core.net.toUri
+import com.example.util.openSafeExternalUrl
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -79,6 +79,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -126,6 +127,7 @@ import com.example.data.model.MatchStatus
 import com.example.data.model.PlayEvent
 import com.example.data.model.PlayerBoxScoreGroup
 import com.example.data.model.RecentFormGame
+import com.example.data.model.SportCategory
 import com.example.data.model.TeamInfo
 import com.example.data.model.TeamStatRow
 import com.example.data.model.UserMatchPick
@@ -210,22 +212,20 @@ fun MatchDetailScreen(
     val videoBackController = remember { PredictiveBackGestureController() }
     var videoHeightPx by remember { mutableFloatStateOf(400f) }
 
-    PredictiveBackHandler(enabled = activeVideo != null) { progressFlow: Flow<BackEventCompat> ->
-        var initialTouchY: Float? = null
+    val hasVisibleVideo = activeVideo != null && selectedTab == 0 && !activeVideo?.streamUrl.isNullOrBlank()
+    PredictiveBackHandler(enabled = hasVisibleVideo) { progressFlow: Flow<BackEventCompat> ->
+        val gen = videoBackController.beginGesture()
         try {
-            progressFlow.collect { event ->
-                if (initialTouchY == null) initialTouchY = event.touchY
-                val yDelta = ((event.touchY - (initialTouchY ?: event.touchY)) /
-                    (videoHeightPx * 0.6f).coerceAtLeast(1f)).coerceIn(-1f, 1f)
-                videoBackController.update(
-                    progress = event.progress,
-                    edge = event.swipeEdge,
-                    yDeltaFraction = yDelta
-                )
-            }
+            videoBackController.collectProgress(
+                progressFlow = progressFlow,
+                viewportHeightPx = videoHeightPx,
+                haptic = haptics,
+                yDeltaScale = 0.6f
+            )
+            videoBackController.endGesture()
             activeVideo = null
             videoScope.launch {
-                videoBackController.resetImmediate()
+                videoBackController.resetIfGeneration(gen)
             }
         } catch (e: CancellationException) {
             videoScope.launch {
@@ -284,6 +284,7 @@ fun MatchDetailScreen(
                 ) {
                     FilledTonalIconButton(
                         onClick = onBack,
+                        shapes = IconButtonDefaults.shapes(),
                         modifier = Modifier.testTag("detail_back_button")
                     ) {
                         Icon(
@@ -836,9 +837,7 @@ animationSpec = collapseMotionScheme.defaultSpatialSpec()
                         item(key = "official_btn") {
                             FilledTonalButton(
                                 onClick = {
-                                    runCatching {
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, match.officialUrl.toUri()))
-                                    }
+                                    openSafeExternalUrl(context, match.officialUrl)
                                 },
                                 shapes = ButtonDefaults.shapes(),
                                 modifier = Modifier
@@ -878,7 +877,7 @@ animationSpec = collapseMotionScheme.defaultSpatialSpec()
                                 onClick = {
                                     if (!vid.streamUrl.isNullOrBlank()) activeVideo = vid
                                     else if (!vid.externalUrl.isNullOrBlank()) {
-                                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, vid.externalUrl.toUri())) }
+                                        openSafeExternalUrl(context, vid.externalUrl)
                                     }
                                 },
                                 shape = segmentedListItemShape(idx, detailVideos.size),
@@ -955,8 +954,7 @@ animationSpec = collapseMotionScheme.defaultSpatialSpec()
                                         ) {
                                             Text(
                                                 text = String.format(playsLocale, extra.playsAllFormat, detail.plays.size),
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = FontWeight.SemiBold,
+                                                style = if (!showKeyPlaysOnly) MaterialTheme.typography.labelLargeEmphasized else MaterialTheme.typography.labelLarge,
                                                 maxLines = 2,
                                                 color = allFg
                                             )
@@ -982,8 +980,7 @@ animationSpec = collapseMotionScheme.defaultSpatialSpec()
                                         ) {
                                             Text(
                                                 text = String.format(playsLocale, extra.playsKeyFormat, keyPlayCount),
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = FontWeight.SemiBold,
+                                                style = if (showKeyPlaysOnly) MaterialTheme.typography.labelLargeEmphasized else MaterialTheme.typography.labelLarge,
                                                 maxLines = 2,
                                                 color = keyFg
                                             )
@@ -1185,6 +1182,7 @@ animationSpec = collapseMotionScheme.defaultSpatialSpec()
                     ) {
                         FilledTonalIconButton(
                             onClick = onBack,
+                            shapes = IconButtonDefaults.shapes(),
                             modifier = Modifier.testTag("detail_back_button")
                         ) {
                             Icon(
@@ -1239,6 +1237,7 @@ animationSpec = collapseMotionScheme.defaultSpatialSpec()
                                             reminderLeadMinutes = reminderLeadMinutes
                                         )
                                     },
+                                    shapes = IconButtonDefaults.shapes(),
                                     modifier = Modifier.testTag("detail_calendar_button")
                                 ) {
                                     Icon(Icons.Rounded.Event, contentDescription = extra.addToCalendarCd, modifier = Modifier.size(20.dp))
@@ -1253,6 +1252,7 @@ animationSpec = collapseMotionScheme.defaultSpatialSpec()
                                 FilledTonalIconToggleButton(
                                     checked = isPinnedLive,
                                     onCheckedChange = { onTogglePinLive(match) },
+                                    shapes = IconButtonDefaults.toggleableShapes(),
                                     modifier = Modifier.testTag("detail_pin_live_button")
                                 ) {
                                     Icon(
@@ -1275,6 +1275,7 @@ animationSpec = collapseMotionScheme.defaultSpatialSpec()
                                     }
                                     runCatching { context.startActivity(Intent.createChooser(sendIntent, strings.shareScoreChooser)) }
                                 },
+                                shapes = IconButtonDefaults.shapes(),
                                 modifier = Modifier.testTag("detail_share_button")
                             ) {
                                 Icon(Icons.Rounded.Share, contentDescription = strings.shareScoreCd, modifier = Modifier.size(20.dp))
@@ -1282,6 +1283,7 @@ animationSpec = collapseMotionScheme.defaultSpatialSpec()
                             FilledTonalIconToggleButton(
                                 checked = isFollowed,
                                 onCheckedChange = { onToggleFollow(match) },
+                                shapes = IconButtonDefaults.toggleableShapes(),
                                 modifier = Modifier.testTag("detail_follow_button")
                             ) {
                                 AnimatedFollowBellIcon(
@@ -1334,6 +1336,10 @@ animationSpec = collapseMotionScheme.defaultSpatialSpec()
                         }
                     }
 
+                    val isGoalSport = match.league.isSoccer ||
+                        match.league.category == SportCategory.HOCKEY ||
+                        match.league.category == SportCategory.BASEBALL
+
                     // Main Team + Per-Team Score Columns (shrink & glide upward smoothly on scroll)
                     Row(
                         modifier = Modifier
@@ -1349,6 +1355,8 @@ animationSpec = collapseMotionScheme.defaultSpatialSpec()
                             team = match.awayTeam,
                             accent = awayColor,
                             isLeading = awayLeads,
+                            isLive = match.status == MatchStatus.LIVE,
+                            isGoalSport = isGoalSport,
                             roleLabel = strings.awayRole,
                             isFavorite = awayIsFav,
                             collapseFractionProvider = { collapseFraction },
@@ -1410,6 +1418,8 @@ animationSpec = collapseMotionScheme.defaultSpatialSpec()
                             team = match.homeTeam,
                             accent = homeColor,
                             isLeading = homeLeads,
+                            isLive = match.status == MatchStatus.LIVE,
+                            isGoalSport = isGoalSport,
                             roleLabel = strings.homeRole,
                             isFavorite = homeIsFav,
                             collapseFractionProvider = { collapseFraction },
@@ -1439,7 +1449,12 @@ animationSpec = collapseMotionScheme.defaultSpatialSpec()
                                 .padding(horizontal = 20.dp)
                                 .padding(bottom = 12.dp)
                         ) {
-                            LinescoreStrip(away = match.awayTeam, home = match.homeTeam)
+                            LinescoreStrip(
+                                away = match.awayTeam,
+                                home = match.homeTeam,
+                                isLive = match.status == MatchStatus.LIVE,
+                                isGoalSport = isGoalSport
+                            )
                         }
                     } else {
                         Spacer(modifier = Modifier.height(lerp(12.dp, 2.dp, collapseFraction)))
@@ -1465,7 +1480,12 @@ animationSpec = collapseMotionScheme.defaultSpatialSpec()
 }
 
 @Composable
-private fun LinescoreStrip(away: TeamInfo, home: TeamInfo) {
+private fun LinescoreStrip(
+    away: TeamInfo,
+    home: TeamInfo,
+    isLive: Boolean = false,
+    isGoalSport: Boolean = false
+) {
     val count = minOf(away.linescores.size, home.linescores.size, 6)
     val awayLeads = away.score >= home.score
     val homeLeads = home.score >= away.score
@@ -1519,14 +1539,17 @@ private fun LinescoreStrip(away: TeamInfo, home: TeamInfo) {
                 color = if (awayLeads) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
                 modifier = Modifier.width(40.dp)
             ) {
-                Text(
-                    text = away.scoreText,
-                    style = ClockMonoStyle,
-                    color = if (awayLeads) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontWeight = if (awayLeads) FontWeight.ExtraBold else FontWeight.Medium,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(vertical = 2.dp)
-                )
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 2.dp)) {
+                    RollingScoreText(
+                        scoreText = away.scoreText,
+                        isLeading = awayLeads,
+                        animate = isLive,
+                        isGoalSport = isGoalSport,
+                        accentFlash = MaterialTheme.colorScheme.secondary,
+                        style = ClockMonoStyle.copy(fontWeight = if (awayLeads) FontWeight.ExtraBold else FontWeight.Medium),
+                        color = if (awayLeads) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
         Row(
@@ -1550,14 +1573,17 @@ private fun LinescoreStrip(away: TeamInfo, home: TeamInfo) {
                 color = if (homeLeads) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
                 modifier = Modifier.width(40.dp)
             ) {
-                Text(
-                    text = home.scoreText,
-                    style = ClockMonoStyle,
-                    color = if (homeLeads) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontWeight = if (homeLeads) FontWeight.ExtraBold else FontWeight.Medium,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(vertical = 2.dp)
-                )
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 2.dp)) {
+                    RollingScoreText(
+                        scoreText = home.scoreText,
+                        isLeading = homeLeads,
+                        animate = isLive,
+                        isGoalSport = isGoalSport,
+                        accentFlash = MaterialTheme.colorScheme.primary,
+                        style = ClockMonoStyle.copy(fontWeight = if (homeLeads) FontWeight.ExtraBold else FontWeight.Medium),
+                        color = if (homeLeads) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
     }
@@ -1606,6 +1632,8 @@ private fun DetailTeamScoreColumn(
     team: TeamInfo,
     accent: Color,
     isLeading: Boolean,
+    isLive: Boolean = false,
+    isGoalSport: Boolean = false,
     roleLabel: String = "",
     isFavorite: Boolean = false,
     collapseFractionProvider: () -> Float = { 0f },
@@ -1743,6 +1771,10 @@ private fun DetailTeamScoreColumn(
             scoreText = team.scoreText,
             isLeading = isLeading,
             isHero = true,
+            animate = isLive,
+            triggerHaptics = isLive,
+            isGoalSport = isGoalSport,
+            accentFlash = accent,
             style = ScoreDisplayLarge.copy(
                 fontSize = 38.sp,
                 lineHeight = 42.sp
@@ -1855,7 +1887,7 @@ private fun MatchRealInfoCard(
     hideDuplicateOdds: Boolean = false
 ) {
     val strings = appStrings
-    val kickoffLocale = java.util.Locale.getDefault()
+    val kickoffLocale = LocalLocale.current.platformLocale
     val kickoffFormatted = remember(match.startTimeMillis, kickoffLocale) {
         if (match.startTimeMillis > 0L) {
             java.text.SimpleDateFormat("yyyy/M/d HH:mm", kickoffLocale)

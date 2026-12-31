@@ -847,7 +847,8 @@ fun InjuriesSectionCard(
                     list.forEachIndexed { idx, entry ->
                         val isOut = entry.status.contains("Out", ignoreCase = true) ||
                             entry.status.contains("Injured", ignoreCase = true) ||
-                            entry.status.contains("缺陣")
+                            entry.status.contains("缺陣") ||
+                            entry.status.contains("缺阵")
                         Surface(
                             shape = segmentedListItemShape(idx, list.size),
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,

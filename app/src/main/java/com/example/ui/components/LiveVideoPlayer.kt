@@ -26,6 +26,7 @@ import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -145,6 +146,9 @@ fun LiveVideoPlayerCard(
                         view.player = exoPlayer
                     }
                 },
+                onRelease = { view ->
+                    view.player = null
+                },
                 modifier = Modifier.fillMaxSize()
             )
         } else {
@@ -210,7 +214,7 @@ fun LiveVideoPlayerCard(
                             exoPlayer.playWhenReady = true
                         },
                         shapes = ButtonDefaults.shapes(),
-                        modifier = Modifier.heightIn(min = 44.dp)
+                        modifier = Modifier.heightIn(min = 48.dp)
                     ) {
                         Text(appStrings.retry, fontWeight = FontWeight.Bold)
                     }
@@ -251,20 +255,19 @@ fun LiveVideoPlayerCard(
                     .weight(1f)
                     .padding(end = 8.dp)
             )
-            Surface(
-                shape = CircleShape,
-                color = Color(0x99090D16),
+            FilledTonalIconButton(
+                onClick = onClose,
+                shapes = IconButtonDefaults.shapes(),
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = Color(0x99090D16),
+                    contentColor = Color.White
+                ),
+                modifier = Modifier.testTag("video_close_button")
             ) {
-                FilledTonalIconButton(
-                    onClick = onClose,
-                    modifier = Modifier.testTag("video_close_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = appStrings.closeVideoPlayerCd,
-                        tint = Color.White
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = appStrings.closeVideoPlayerCd
+                )
             }
         }
     }

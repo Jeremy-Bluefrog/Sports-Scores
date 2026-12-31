@@ -39,6 +39,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoMode
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.BrightnessHigh
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -52,6 +53,7 @@ import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MoneyOff
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
@@ -78,6 +80,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
@@ -86,6 +89,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -128,12 +132,15 @@ import com.example.data.model.UserMatchPick
 import com.example.ui.components.BottomProgressiveScrim
 import com.example.ui.components.PredictiveBackContainer
 import com.example.ui.components.ProgressiveGlassHeader
+import com.example.ui.components.RegionPickerSheet
 import com.example.ui.components.readableTeamAccent
 import com.example.ui.components.segmentedListItemShape
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.appStrings
 import com.example.ui.i18n.extraStrings
 import com.example.ui.i18n.localizedShortName
+import com.example.util.RegionUiState
+import com.example.util.SportRegion
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.Dispatchers
@@ -173,6 +180,10 @@ fun AlertsScreen(
     onOpenFavoriteTeam: (FavoriteTeam) -> Unit = {},
     onExportTracking: () -> String = { "" },
     onClearMemoryCaches: () -> Unit = {},
+    regionState: RegionUiState = RegionUiState(),
+    onSelectRegion: (SportRegion?) -> Unit = {},
+    onLocateRegion: () -> Unit = {},
+    onLocationPermissionDenied: () -> Unit = {},
     enableInternalPredictiveBack: Boolean = true,
     modifier: Modifier = Modifier
 ) {
@@ -188,7 +199,7 @@ fun AlertsScreen(
 
     val ambientPrimary = MaterialTheme.colorScheme.primary
     val ambientTertiary = MaterialTheme.colorScheme.tertiary
-    val logTimeFormatter = remember { SimpleDateFormat("MM/dd HH:mm", Locale.getDefault()) }
+    val logTimeFormatter = remember(locale) { SimpleDateFormat("MM/dd HH:mm", locale) }
     val listState = rememberLazyListState()
     val hazeState = rememberHazeState()
     val density = LocalDensity.current
@@ -201,6 +212,7 @@ fun AlertsScreen(
     }
 
     var showLanguageSheet by remember { mutableStateOf(false) }
+    var showRegionSheet by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
     var isClearingCache by remember { mutableStateOf(false) }
     var cacheSizeBytes by remember { mutableLongStateOf(0L) }
@@ -229,7 +241,7 @@ fun AlertsScreen(
 
     PredictiveBackContainer(
         onBack = onBack,
-        enabled = enableInternalPredictiveBack && !showLanguageSheet && !showResetDialog,
+        enabled = enableInternalPredictiveBack && !showLanguageSheet && !showRegionSheet && !showResetDialog,
         modifier = modifier
     ) {
         Box(
@@ -427,7 +439,7 @@ fun AlertsScreen(
                     }
                     val interactions = remember { List(themeModes.size) { MutableInteractionSource() } }
                     Surface(
-                        shape = segmentedListItemShape(0, 7),
+                        shape = segmentedListItemShape(0, 8),
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -540,7 +552,7 @@ fun AlertsScreen(
                         title = extra.hideSpoilersTitle,
                         subtitle = extra.hideSpoilersSubtitle,
                         checked = settings.hideSpoilers,
-                        shape = segmentedListItemShape(1, 7),
+                        shape = segmentedListItemShape(1, 8),
                         onCheckedChange = { checked ->
                             onUpdateSettings { it.copy(hideSpoilers = checked) }
                         }
@@ -553,7 +565,7 @@ fun AlertsScreen(
                         title = extra.hideOddsTitle,
                         subtitle = extra.hideOddsSubtitle,
                         checked = settings.hideOdds,
-                        shape = segmentedListItemShape(2, 7),
+                        shape = segmentedListItemShape(2, 8),
                         onCheckedChange = { checked ->
                             onUpdateSettings { it.copy(hideOdds = checked) }
                         }
@@ -566,7 +578,7 @@ fun AlertsScreen(
                         title = extra.hapticsTitle,
                         subtitle = extra.hapticsSubtitle,
                         checked = settings.hapticsEnabled,
-                        shape = segmentedListItemShape(3, 7),
+                        shape = segmentedListItemShape(3, 8),
                         onCheckedChange = { checked ->
                             onUpdateSettings { it.copy(hapticsEnabled = checked) }
                         }
@@ -575,11 +587,11 @@ fun AlertsScreen(
 
                 item(key = "pref_keep_screen_on") {
                     SettingsSwitchCard(
-                        icon = Icons.Rounded.VisibilityOff,
-                        title = "看比賽時保持螢幕開啟",
-                        subtitle = "打開比賽頁面時不自動熄屏",
+                        icon = Icons.Rounded.BrightnessHigh,
+                        title = extra.keepScreenOnTitle,
+                        subtitle = extra.keepScreenOnSubtitle,
                         checked = settings.keepScreenOnLive,
-                        shape = segmentedListItemShape(4, 7),
+                        shape = segmentedListItemShape(4, 8),
                         onCheckedChange = { checked ->
                             onUpdateSettings { it.copy(keepScreenOnLive = checked) }
                         }
@@ -588,11 +600,11 @@ fun AlertsScreen(
 
                 item(key = "pref_hide_final") {
                     SettingsSwitchCard(
-                        icon = Icons.Rounded.VisibilityOff,
-                        title = "隱藏已結束比賽",
-                        subtitle = "首頁不顯示終場比分",
+                        icon = Icons.Rounded.SportsScore,
+                        title = extra.hideFinalScoresTitle,
+                        subtitle = extra.hideFinalScoresSubtitle,
                         checked = settings.hideFinalScores,
-                        shape = segmentedListItemShape(5, 7),
+                        shape = segmentedListItemShape(5, 8),
                         onCheckedChange = { checked ->
                             onUpdateSettings { it.copy(hideFinalScores = checked) }
                         }
@@ -604,8 +616,22 @@ fun AlertsScreen(
                         icon = Icons.Rounded.Language,
                         title = strings.languageSectionTitle,
                         subtitle = currentLangLabel,
-                        shape = segmentedListItemShape(6, 7),
+                        shape = segmentedListItemShape(6, 8),
                         onClick = { showLanguageSheet = true }
+                    )
+                }
+
+                item(key = "pref_region") {
+                    val regionName = regionState.activeRegion.displayName(strings.language)
+                    val leaguePreview = regionState.activeRegion.teamDirectoryLeagues
+                        .take(3)
+                        .joinToString(" · ") { it.localizedShortName(strings.language) }
+                    SettingsActionCard(
+                        icon = Icons.Rounded.LocationOn,
+                        title = extra.regionPickerTitle,
+                        subtitle = "$regionName · $leaguePreview",
+                        shape = segmentedListItemShape(7, 8),
+                        onClick = { showRegionSheet = true }
                     )
                 }
 
@@ -1129,6 +1155,7 @@ fun AlertsScreen(
                                         )
                                         FilledTonalIconButton(
                                             onClick = { onUnfollowMatch(item.matchId) },
+                                            shapes = IconButtonDefaults.shapes(),
                                             modifier = Modifier.testTag("unfollow_${item.matchId}")
                                         ) {
                                             Icon(
@@ -1144,9 +1171,9 @@ fun AlertsScreen(
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     val chipColors = ToggleButtonDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer, contentColor = MaterialTheme.colorScheme.onSurfaceVariant, checkedContainerColor = MaterialTheme.colorScheme.primaryContainer, checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer)
-                                    ToggleButton(checked = item.alertScoring, onCheckedChange = { onUpdateMatchAlert(item, !item.alertScoring, item.alertKickoff, item.alertFinal) }, colors = chipColors, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp), modifier = Modifier.heightIn(min = 36.dp)) { Text(strings.alertScoring, maxLines = 2) }
-                                    ToggleButton(checked = item.alertKickoff, onCheckedChange = { onUpdateMatchAlert(item, item.alertScoring, !item.alertKickoff, item.alertFinal) }, colors = chipColors, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp), modifier = Modifier.heightIn(min = 36.dp)) { Text(strings.alertKickoff, maxLines = 2) }
-                                    ToggleButton(checked = item.alertFinal, onCheckedChange = { onUpdateMatchAlert(item, item.alertScoring, item.alertKickoff, !item.alertFinal) }, colors = chipColors, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp), modifier = Modifier.heightIn(min = 36.dp)) { Text(strings.alertFinal, maxLines = 2) }
+                                    ToggleButton(checked = item.alertScoring, onCheckedChange = { onUpdateMatchAlert(item, !item.alertScoring, item.alertKickoff, item.alertFinal) }, shapes = ToggleButtonDefaults.shapesFor(36.dp), colors = chipColors, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp), modifier = Modifier.minimumInteractiveComponentSize().heightIn(min = 36.dp)) { Text(strings.alertScoring, maxLines = 2) }
+                                    ToggleButton(checked = item.alertKickoff, onCheckedChange = { onUpdateMatchAlert(item, item.alertScoring, !item.alertKickoff, item.alertFinal) }, shapes = ToggleButtonDefaults.shapesFor(36.dp), colors = chipColors, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp), modifier = Modifier.minimumInteractiveComponentSize().heightIn(min = 36.dp)) { Text(strings.alertKickoff, maxLines = 2) }
+                                    ToggleButton(checked = item.alertFinal, onCheckedChange = { onUpdateMatchAlert(item, item.alertScoring, item.alertKickoff, !item.alertFinal) }, shapes = ToggleButtonDefaults.shapesFor(36.dp), colors = chipColors, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp), modifier = Modifier.minimumInteractiveComponentSize().heightIn(min = 36.dp)) { Text(strings.alertFinal, maxLines = 2) }
                                 }
                             }
                         }
@@ -1171,8 +1198,7 @@ fun AlertsScreen(
                         ) {
                             Text(
                                 text = strings.notificationLogsTitle,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.titleMediumEmphasized,
                                 color = MaterialTheme.colorScheme.onBackground,
                                 maxLines = 2,
                                 overflow = TextOverflow.Visible,
@@ -1396,6 +1422,7 @@ fun AlertsScreen(
                 ) {
                     FilledTonalIconButton(
                         onClick = onBack,
+                        shapes = IconButtonDefaults.shapes(),
                         modifier = Modifier.testTag("settings_back_button")
                     ) {
                         Icon(
@@ -1487,8 +1514,7 @@ fun AlertsScreen(
             ) {
                 Text(
                     text = strings.languageSectionTitle,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.ExtraBold,
+                    style = MaterialTheme.typography.headlineSmallEmphasized,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.padding(start = 6.dp, bottom = 4.dp).semantics { heading() }
                 )
@@ -1551,6 +1577,16 @@ fun AlertsScreen(
                 }
             }
         }
+    }
+
+    if (showRegionSheet) {
+        RegionPickerSheet(
+            regionState = regionState,
+            onSelectRegion = onSelectRegion,
+            onLocateWithPermission = onLocateRegion,
+            onLocationPermissionDenied = onLocationPermissionDenied,
+            onDismiss = { showRegionSheet = false }
+        )
     }
 
     // Reset Defaults Confirmation Dialog

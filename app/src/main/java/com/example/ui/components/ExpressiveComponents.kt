@@ -43,6 +43,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Pool
+import androidx.compose.material.icons.rounded.Sports
 import androidx.compose.material.icons.rounded.SportsBaseball
 import androidx.compose.material.icons.rounded.SportsCricket
 import androidx.compose.material.icons.rounded.SportsBasketball
@@ -64,6 +65,7 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.Icon
@@ -73,6 +75,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -99,10 +103,15 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import com.example.util.LiveScoreHaptics
+import com.example.util.LocalLiveHapticsEnabled
+import com.example.util.ScoreHapticCue
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -140,6 +149,7 @@ fun leagueIcon(league: SportLeague): ImageVector = when (league.category) {
     SportCategory.RACING -> Icons.Rounded.SportsMotorsports
     SportCategory.VOLLEYBALL -> Icons.Rounded.SportsVolleyball
     SportCategory.RUGBY -> Icons.Rounded.SportsRugby
+    SportCategory.LACROSSE -> Icons.Rounded.Sports
     SportCategory.AQUATICS -> Icons.Rounded.Pool
     SportCategory.CRICKET -> Icons.Rounded.SportsCricket
 }
@@ -557,11 +567,16 @@ fun RollingScoreText(
     isLeading: Boolean,
     isHero: Boolean = false,
     animate: Boolean = true,
+    triggerHaptics: Boolean = false,
+    isGoalSport: Boolean = false,
+    accentFlash: Color = MaterialTheme.colorScheme.primary,
     color: Color = if (isLeading) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
     style: androidx.compose.ui.text.TextStyle = if (isHero) ScoreDisplayLarge else ScoreDisplayMedium,
     modifier: Modifier = Modifier
 ) {
-    if (!animate) {
+    val animationsEnabled = rememberAnimationsEnabled()
+    val effectiveAnimate = animate && animationsEnabled
+    if (!effectiveAnimate) {
         Text(
             text = scoreText,
             style = style,
@@ -573,49 +588,256 @@ fun RollingScoreText(
         return
     }
     val motion = MaterialTheme.motionScheme
-    val accentFlash = MaterialTheme.colorScheme.primary
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    val liveHapticsEnabled = LocalLiveHapticsEnabled.current
     val bumpScale = remember { Animatable(1f) }
     val flashAmount = remember { Animatable(0f) }
     var lastSeen by remember { mutableStateOf(scoreText) }
+    var isGoingUp by remember { mutableStateOf(true) }
 
     LaunchedEffect(scoreText) {
         if (scoreText != lastSeen) {
+            val prevNum = lastSeen.trim().toDoubleOrNull()
+            val nextNum = scoreText.trim().toDoubleOrNull()
+            val delta = if (prevNum != null && nextNum != null) nextNum - prevNum else 0.0
+            isGoingUp = delta >= 0.0
             lastSeen = scoreText
-            flashAmount.snapTo(1f)
-            bumpScale.animateTo(1.16f, motion.fastSpatialSpec())
-            bumpScale.animateTo(1f, motion.fastSpatialSpec())
-            flashAmount.animateTo(0f, motion.defaultEffectsSpec())
+
+            if (triggerHaptics && liveHapticsEnabled && delta > 0.0) {
+                val cue = if (isGoalSport || delta >= 3.0) ScoreHapticCue.GOAL else ScoreHapticCue.TICK
+                LiveScoreHaptics.play(context, cue, haptics)
+            }
+
+            // Parallel GPU-only spring bump + tonal flash bloom
+            launch {
+                flashAmount.snapTo(1f)
+                flashAmount.animateTo(0f, motion.slowEffectsSpec())
+            }
+            launch {
+                val peak = if (isGoalSport && delta > 0.0) 1.28f else if (isHero) 1.22f else 1.18f
+                bumpScale.animateTo(peak, motion.fastSpatialSpec())
+                bumpScale.animateTo(1f, motion.defaultSpatialSpec())
+            }
         }
     }
 
-    val effectiveColor = lerpColor(color, accentFlash, flashAmount.value * 0.85f)
+    val effectiveColor = lerpColor(color, accentFlash, flashAmount.value * 0.9f)
+    val trimmed = remember(scoreText) { scoreText.trim() }
+    val isPureDigits = remember(trimmed) { trimmed.isNotEmpty() && trimmed.all { it.isDigit() } }
+    val dir = if (isGoingUp) 1 else -1
 
-    AnimatedContent(
-        targetState = scoreText,
-        transitionSpec = {
-            val targetNum = targetState.trim().toDoubleOrNull()
-            val initialNum = initialState.trim().toDoubleOrNull()
-            val goingUp = if (targetNum != null && initialNum != null) targetNum >= initialNum else true
-            val dir = if (goingUp) 1 else -1
-            ((slideInVertically(motion.fastSpatialSpec()) { dir * it / 2 } + fadeIn(motion.fastEffectsSpec()))
-                .togetherWith(slideOutVertically(motion.fastSpatialSpec()) { -dir * it / 2 } + fadeOut(motion.fastEffectsSpec())))
-                .using(SizeTransform(clip = false))
-        },
-        label = "rolling_score",
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
             .graphicsLayer {
-                scaleX = bumpScale.value
-                scaleY = bumpScale.value
+                val s = bumpScale.value
+                scaleX = s
+                scaleY = s
             }
-            .clipToBounds()
-    ) { value ->
-        Text(
-            text = value,
-            style = style,
-            color = effectiveColor,
-            maxLines = 1,
-            softWrap = false
-        )
+            .drawBehind {
+                val glow = flashAmount.value
+                if (glow > 0.01f) {
+                    val radius = (size.maxDimension * (0.72f + (1f - glow) * 0.35f)).coerceAtLeast(18f)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                accentFlash.copy(alpha = glow * 0.36f),
+                                Color.Transparent
+                            ),
+                            center = center,
+                            radius = radius
+                        ),
+                        radius = radius,
+                        center = center
+                    )
+                }
+            }
+    ) {
+        if (isPureDigits) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.clipToBounds()
+            ) {
+                val len = trimmed.length
+                for (index in 0 until len) {
+                    val ch = trimmed[index]
+                    val slotFromRight = len - 1 - index
+                    key(slotFromRight) {
+                        AnimatedContent(
+                            targetState = ch,
+                            transitionSpec = {
+                                val staggerMs = (slotFromRight * 28).coerceAtMost(84)
+                                val slideIn = slideInVertically(
+                                    animationSpec = motion.fastSpatialSpec()
+                                ) { h -> (dir * h * 0.85f).toInt() } +
+                                    fadeIn(
+                                        animationSpec = androidx.compose.animation.core.tween(
+                                            durationMillis = 160,
+                                            delayMillis = staggerMs
+                                        )
+                                    )
+                                val slideOut = slideOutVertically(
+                                    animationSpec = motion.fastSpatialSpec()
+                                ) { h -> (-dir * h * 0.75f).toInt() } +
+                                    fadeOut(animationSpec = motion.fastEffectsSpec())
+                                (slideIn togetherWith slideOut).using(SizeTransform(clip = false))
+                            },
+                            label = "digit_$slotFromRight"
+                        ) { digit ->
+                            Text(
+                                text = digit.toString(),
+                                style = style,
+                                color = effectiveColor,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            AnimatedContent(
+                targetState = scoreText,
+                transitionSpec = {
+                    ((slideInVertically(motion.fastSpatialSpec()) { dir * it / 2 } + fadeIn(motion.fastEffectsSpec()))
+                        .togetherWith(slideOutVertically(motion.fastSpatialSpec()) { -dir * it / 2 } + fadeOut(motion.fastEffectsSpec())))
+                        .using(SizeTransform(clip = false))
+                },
+                label = "rolling_score_text",
+                modifier = Modifier.clipToBounds()
+            ) { value ->
+                Text(
+                    text = value,
+                    style = style,
+                    color = effectiveColor,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+    }
+}
+
+private data class LiveScorePulseState(
+    val pulseAlpha: Float = 0f,
+    val pulseScale: Float = 1f,
+    val burstLabel: String? = null,
+    val burstIsHome: Boolean? = null,
+    val isLeadChange: Boolean = false
+)
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun rememberLiveScorePulse(match: MatchItem): LiveScorePulseState {
+    val animationsEnabled = rememberAnimationsEnabled()
+    val motion = MaterialTheme.motionScheme
+    val pulseAlpha = remember(match.id) { Animatable(0f) }
+    val pulseScale = remember(match.id) { Animatable(1f) }
+    var lastAway by remember(match.id) { mutableIntStateOf(match.awayTeam.score) }
+    var lastHome by remember(match.id) { mutableIntStateOf(match.homeTeam.score) }
+    var burstLabel by remember(match.id) { mutableStateOf<String?>(null) }
+    var burstIsHome by remember(match.id) { mutableStateOf<Boolean?>(null) }
+    var isLeadChange by remember(match.id) { mutableStateOf(false) }
+
+    val currAway = match.awayTeam.score
+    val currHome = match.homeTeam.score
+    val isLive = match.status == MatchStatus.LIVE
+    val isGoalSport = match.league.isSoccer ||
+        match.league.category == SportCategory.HOCKEY ||
+        match.league.category == SportCategory.BASEBALL
+
+    val locale = LocalLocale.current.platformLocale
+    val extra = extraStrings
+    val leadChangeText = extra.leadChangeBurst
+    val goalBurstFmt = extra.goalBurstFormat
+
+    LaunchedEffect(match.id, currAway, currHome, isLive) {
+        if (!isLive) {
+            lastAway = currAway
+            lastHome = currHome
+            burstLabel = null
+            isLeadChange = false
+            pulseAlpha.snapTo(0f)
+            pulseScale.snapTo(1f)
+            return@LaunchedEffect
+        }
+        val dAway = currAway - lastAway
+        val dHome = currHome - lastHome
+        val prevDiff = lastHome - lastAway
+        val currDiff = currHome - currAway
+        lastAway = currAway
+        lastHome = currHome
+
+        if (dAway > 0 || dHome > 0) {
+            val flipped = (prevDiff > 0 && currDiff < 0) || (prevDiff < 0 && currDiff > 0)
+            isLeadChange = flipped
+            burstIsHome = when {
+                dHome > dAway -> true
+                dAway > dHome -> false
+                else -> null
+            }
+            val pts = maxOf(dAway, dHome)
+            val scorerAbbr = if (burstIsHome == true) match.homeTeam.abbreviation else match.awayTeam.abbreviation
+            burstLabel = when {
+                flipped -> leadChangeText
+                isGoalSport -> String.format(locale, goalBurstFmt, scorerAbbr)
+                else -> "$scorerAbbr +$pts"
+            }
+
+            if (animationsEnabled) {
+                launch {
+                    pulseAlpha.snapTo(1f)
+                    pulseAlpha.animateTo(0f, motion.slowEffectsSpec())
+                }
+                launch {
+                    pulseScale.animateTo(if (flipped || isGoalSport) 1.028f else 1.018f, motion.fastSpatialSpec())
+                    pulseScale.animateTo(1f, motion.defaultSpatialSpec())
+                }
+            }
+            delay(2600L)
+            burstLabel = null
+        }
+    }
+
+    return LiveScorePulseState(
+        pulseAlpha = pulseAlpha.value,
+        pulseScale = pulseScale.value,
+        burstLabel = burstLabel,
+        burstIsHome = burstIsHome,
+        isLeadChange = isLeadChange
+    )
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ScoreBurstPill(
+    label: String?,
+    accent: Color,
+    isLeadChange: Boolean
+) {
+    val motion = MaterialTheme.motionScheme
+    AnimatedVisibility(
+        visible = !label.isNullOrBlank(),
+        enter = scaleIn(motion.fastSpatialSpec(), initialScale = 0.6f) + fadeIn(motion.fastEffectsSpec()),
+        exit = scaleOut(motion.fastSpatialSpec(), targetScale = 0.75f) + fadeOut(motion.fastEffectsSpec())
+    ) {
+        val bg = if (isLeadChange) MaterialTheme.colorScheme.tertiary else accent
+        val fg = if (isLeadChange) MaterialTheme.colorScheme.onTertiary else contrastOnAccent(bg)
+        Surface(
+            shape = CircleShape,
+            color = bg
+        ) {
+            Text(
+                text = label.orEmpty(),
+                style = MaterialTheme.typography.labelSmall,
+                color = fg,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+            )
+        }
     }
 }
 
@@ -634,6 +856,7 @@ private fun MindMapChip(
     ToggleButton(
         checked = selected,
         onCheckedChange = { onClick() },
+        shapes = ToggleButtonDefaults.shapesFor(40.dp),
         colors = ToggleButtonDefaults.colors(
             containerColor = if (pinned) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f) else MaterialTheme.colorScheme.surfaceContainer,
             contentColor = if (pinned) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -805,6 +1028,16 @@ fun FeaturedLiveHeroCard(
     val homeLeading = match.homeTeam.isWinner || match.homeTeam.score > match.awayTeam.score
     val isTied = !awayLeading && !homeLeading
 
+    val isGoalSport = match.league.isSoccer ||
+        match.league.category == SportCategory.HOCKEY ||
+        match.league.category == SportCategory.BASEBALL
+    val scorePulse = rememberLiveScorePulse(match)
+    val pulseAccent = when (scorePulse.burstIsHome) {
+        true -> homeColor
+        false -> awayColor
+        null -> primary
+    }
+
     val heroInteraction = remember { MutableInteractionSource() }
     val heroPressed by heroInteraction.collectIsPressedAsState()
     val heroScale = animateFloatAsState(
@@ -821,7 +1054,7 @@ fun FeaturedLiveHeroCard(
             .then(if (applyHorizontalPadding) Modifier.padding(horizontal = 16.dp) else Modifier)
             .sharedMatchContainer(match.id)
             .graphicsLayer {
-                val s = heroScale.value
+                val s = heroScale.value * scorePulse.pulseScale
                 scaleX = s
                 scaleY = s
             }
@@ -842,6 +1075,26 @@ fun FeaturedLiveHeroCard(
                         )
                     )
                 )
+                .drawBehind {
+                    val glow = scorePulse.pulseAlpha
+                    if (glow > 0.01f) {
+                        val origin = when (scorePulse.burstIsHome) {
+                            true -> Offset(size.width * 0.85f, size.height * 0.5f)
+                            false -> Offset(size.width * 0.15f, size.height * 0.5f)
+                            null -> center
+                        }
+                        drawRect(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    pulseAccent.copy(alpha = glow * 0.34f),
+                                    Color.Transparent
+                                ),
+                                center = origin,
+                                radius = size.maxDimension * 0.9f
+                            )
+                        )
+                    }
+                }
         ) {
             Column(
                 modifier = Modifier
@@ -881,6 +1134,13 @@ fun FeaturedLiveHeroCard(
                         overflow = TextOverflow.Visible,
                         modifier = Modifier.weight(1f, fill = false)
                     )
+                    if (!hideSpoilers) {
+                        ScoreBurstPill(
+                            label = scorePulse.burstLabel,
+                            accent = pulseAccent,
+                            isLeadChange = scorePulse.isLeadChange
+                        )
+                    }
                 }
 
                 // Centered scoreboard
@@ -926,6 +1186,9 @@ fun FeaturedLiveHeroCard(
                                     scoreText = match.awayTeam.scoreText,
                                     isLeading = awayLeading || isTied,
                                     isHero = true,
+                                    animate = isLive,
+                                    isGoalSport = isGoalSport,
+                                    accentFlash = awayColor,
                                     modifier = Modifier.sharedMatchBounds(match.id, "score-away"),
                                     color = if (awayLeading || isTied) {
                                         MaterialTheme.colorScheme.onSurface
@@ -943,6 +1206,9 @@ fun FeaturedLiveHeroCard(
                                     scoreText = match.homeTeam.scoreText,
                                     isLeading = homeLeading || isTied,
                                     isHero = true,
+                                    animate = isLive,
+                                    isGoalSport = isGoalSport,
+                                    accentFlash = homeColor,
                                     modifier = Modifier.sharedMatchBounds(match.id, "score-home"),
                                     color = if (homeLeading || isTied) {
                                         MaterialTheme.colorScheme.onSurface
@@ -1032,6 +1298,7 @@ fun FeaturedLiveHeroCard(
 
             FilledTonalIconButton(
                 onClick = onToggleFollow,
+                shapes = IconButtonDefaults.shapes(),
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(top = 2.dp, end = 2.dp)
@@ -1119,7 +1386,7 @@ fun MatchScoreCard(
     onClick: () -> Unit,
     onToggleFollow: () -> Unit,
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(20.dp),
+    shape: Shape = MaterialTheme.shapes.largeIncreased,
     favoriteTeamKeys: Set<String> = emptySet(),
     hideSpoilers: Boolean = false,
     hideOdds: Boolean = false
@@ -1136,6 +1403,13 @@ fun MatchScoreCard(
         parseTeamAccent(match.homeTeam.colorHex, MaterialTheme.colorScheme.primary)
     } else Color.Transparent
 
+    val scorePulse = rememberLiveScorePulse(match)
+    val pulseAccent = when (scorePulse.burstIsHome) {
+        true -> parseTeamAccent(match.homeTeam.colorHex, MaterialTheme.colorScheme.primary)
+        false -> parseTeamAccent(match.awayTeam.colorHex, MaterialTheme.colorScheme.secondary)
+        null -> MaterialTheme.colorScheme.primary
+    }
+
     val cardInteraction = remember { MutableInteractionSource() }
     val cardPressed by cardInteraction.collectIsPressedAsState()
     val cardScale = animateFloatAsState(
@@ -1151,7 +1425,7 @@ fun MatchScoreCard(
             .fillMaxWidth()
             .sharedMatchContainer(match.id, shape = shape)
             .graphicsLayer {
-                val s = cardScale.value
+                val s = cardScale.value * scorePulse.pulseScale
                 scaleX = s
                 scaleY = s
             }
@@ -1166,23 +1440,31 @@ fun MatchScoreCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .then(
+                .drawBehind {
                     if (isLive || hasFavTeam) {
-                        Modifier.drawBehind {
-                            drawRect(
-                                brush = Brush.horizontalGradient(
-                                    colors = listOf(
-                                        awayAccent.copy(alpha = if (awayFav) 0.22f else if (isLive) 0.14f else 0f),
-                                        Color.Transparent,
-                                        homeAccent.copy(alpha = if (homeFav) 0.22f else if (isLive) 0.14f else 0f)
-                                    )
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(
+                                    awayAccent.copy(alpha = if (awayFav) 0.22f else if (isLive) 0.14f else 0f),
+                                    Color.Transparent,
+                                    homeAccent.copy(alpha = if (homeFav) 0.22f else if (isLive) 0.14f else 0f)
                                 )
                             )
-                        }
-                    } else {
-                        Modifier
+                        )
                     }
-                )
+                    val glow = scorePulse.pulseAlpha
+                    if (glow > 0.01f) {
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(
+                                    pulseAccent.copy(alpha = glow * 0.28f),
+                                    pulseAccent.copy(alpha = glow * 0.14f),
+                                    pulseAccent.copy(alpha = glow * 0.28f)
+                                )
+                            )
+                        )
+                    }
+                }
         ) {
             Column(
                 modifier = Modifier
@@ -1250,6 +1532,13 @@ fun MatchScoreCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2
                     )
+                    if (!hideSpoilers) {
+                        ScoreBurstPill(
+                            label = scorePulse.burstLabel,
+                            accent = pulseAccent,
+                            isLeadChange = scorePulse.isLeadChange
+                        )
+                    }
                     val broadcastLabel = match.broadcasts
                         .map { it.trim() }.filter { it.isNotEmpty() }.distinct()
                         .joinToString(" / ")
@@ -1336,6 +1625,7 @@ fun MatchScoreCard(
 
             FilledTonalIconButton(
                 onClick = onToggleFollow,
+                shapes = IconButtonDefaults.shapes(),
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(top = 4.dp, end = 4.dp)
@@ -1464,6 +1754,8 @@ private fun TeamScoreLine(
                             scoreText = team.scoreText,
                             isLeading = isLeading || isTied,
                             animate = status == MatchStatus.LIVE,
+                            isGoalSport = team.score <= 15 && status == MatchStatus.LIVE,
+                            accentFlash = parseTeamAccent(team.colorHex, MaterialTheme.colorScheme.primary),
                             modifier = Modifier.sharedMatchBounds(matchId, "score-$side"),
                             color = when {
                                 status == MatchStatus.LIVE && isLeading -> MaterialTheme.colorScheme.primary
@@ -1690,6 +1982,7 @@ fun SettingsActionButton(
     val motion = MaterialTheme.motionScheme
     FilledTonalIconButton(
         onClick = onClick,
+        shapes = IconButtonDefaults.shapes(),
         modifier = modifier.testTag(testTag)
     ) {
         BadgedBox(

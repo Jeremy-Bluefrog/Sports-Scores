@@ -74,15 +74,22 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.toShape
 import androidx.compose.material3.carousel.HorizontalCenteredHeroCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -139,6 +146,7 @@ import com.example.data.model.TeamInfo
 import com.example.ui.components.FeaturedLiveHeroCard
 import com.example.ui.components.MatchScoreCard
 import com.example.ui.components.PredictiveBackDecelerateEasing
+import com.example.ui.components.PredictiveBackGestureController
 import com.example.ui.components.ProgressiveGlassHeader
 import com.example.ui.components.PulsingLiveDot
 import com.example.ui.components.SettingsActionButton
@@ -151,6 +159,8 @@ import com.example.ui.i18n.appStrings
 import com.example.ui.i18n.extraStrings
 import com.example.ui.viewmodel.ScoreboardUiState
 import com.example.ui.viewmodel.TeamPickerUiState
+import com.example.util.RegionUiState
+import com.example.util.SportRegion
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -184,6 +194,10 @@ fun ScoresScreen(
     onToggleFavoriteTeam: (String, String, String, String, String?, String?) -> Unit = { _, _, _, _, _, _ -> },
     onRemoveFavoriteTeam: (String) -> Unit = {},
     onOpenFavoriteTeam: (FavoriteTeam) -> Unit = {},
+    regionState: RegionUiState = RegionUiState(),
+    onSelectRegion: (SportRegion?) -> Unit = {},
+    onLocateRegion: () -> Unit = {},
+    onLocationPermissionDenied: () -> Unit = {},
     hideSpoilers: Boolean = false,
     hideOdds: Boolean = false,
     hideFinalScores: Boolean = false,
@@ -193,7 +207,7 @@ fun ScoresScreen(
     val haptic = LocalHapticFeedback.current
     val focusManager = LocalFocusManager.current
     val searchBackScope = rememberCoroutineScope()
-    val searchBackProgress = remember { Animatable(0f) }
+    val searchBackController = remember { PredictiveBackGestureController() }
     val motionScheme = MaterialTheme.motionScheme
     val strings = appStrings
     val extra = extraStrings
@@ -227,19 +241,23 @@ fun ScoresScreen(
     }
 
     PredictiveBackHandler(enabled = searchExpanded && !showTeamPicker) { progressFlow: Flow<BackEventCompat> ->
+        val gen = searchBackController.beginGesture()
         try {
-            progressFlow.collect { event ->
-                searchBackProgress.snapTo(event.progress.coerceIn(0f, 1f))
-            }
+            searchBackController.collectProgress(
+                progressFlow = progressFlow,
+                viewportHeightPx = 400f,
+                haptic = haptic
+            )
+            searchBackController.endGesture()
             searchExpanded = false
             onSearchChange("")
             focusManager.clearFocus()
             searchBackScope.launch {
-                searchBackProgress.snapTo(0f)
+                searchBackController.resetIfGeneration(gen)
             }
         } catch (e: CancellationException) {
             searchBackScope.launch {
-                searchBackProgress.animateTo(0f, motionScheme.fastSpatialSpec())
+                searchBackController.animateBackToRest()
             }
             throw e
         }
@@ -791,6 +809,7 @@ fun ScoresScreen(
                                     searchExpanded = next
                                     if (!next) onSearchChange("")
                                 },
+                                shapes = IconButtonDefaults.shapes(),
                                 modifier = Modifier.testTag("scores_search_toggle")
                             ) {
                                 val searchIconRot by animateFloatAsState(
@@ -826,6 +845,7 @@ fun ScoresScreen(
                             }
                             FilledTonalIconButton(
                                 onClick = openTeamPicker,
+                                shapes = IconButtonDefaults.shapes(),
                                 modifier = Modifier.testTag("home_add_team_button")
                             ) {
                                 Icon(
@@ -863,7 +883,10 @@ fun ScoresScreen(
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                     trailingIcon = {
                         if (state.searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { onSearchChange("") }) {
+                            IconButton(
+                                onClick = { onSearchChange("") },
+                                shapes = IconButtonDefaults.shapes()
+                            ) {
                                 Icon(Icons.Rounded.Close, contentDescription = strings.clear)
                             }
                         }
@@ -883,13 +906,15 @@ fun ScoresScreen(
                         .align(Alignment.CenterHorizontally)
                         .padding(horizontal = 16.dp, vertical = 6.dp)
                         .graphicsLayer {
-                            val raw = searchBackProgress.value
+                            val raw = searchBackController.rawProgress.value
                             if (raw > 0.001f) {
                                 val p = PredictiveBackDecelerateEasing.transform(raw.coerceIn(0f, 1f))
-                                val scale = 1f - (p * 0.08f)
+                                val scale = 1f - (p * 0.07f)
+                                val direction = if (searchBackController.swipeEdge == BackEventCompat.EDGE_LEFT) 1f else -1f
                                 scaleX = scale
                                 scaleY = scale
-                                alpha = 1f - (p * 0.55f)
+                                translationX = direction * p * 20.dp.toPx()
+                                alpha = 1f - (p * 0.45f)
                             }
                         }
                         .focusRequester(focusRequester)
@@ -907,26 +932,23 @@ fun ScoresScreen(
                 .align(Alignment.BottomEnd)
                 .padding(end = 16.dp, bottom = scrollTopBottomPadding)
         ) {
-            Surface(
+            SmallFloatingActionButton(
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     coroutineScope.launch { mainListState.animateScrollToItem(0) }
                 },
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                tonalElevation = 4.dp,
+                shape = MaterialTheme.shapes.large,
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                 modifier = Modifier
                     .size(48.dp)
                     .testTag("scores_scroll_to_top")
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.ArrowUpward,
-                        contentDescription = strings.backToToday,
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Rounded.ArrowUpward,
+                    contentDescription = strings.backToToday,
+                    modifier = Modifier.size(20.dp)
+                )
             }
         }
     }
@@ -946,6 +968,10 @@ fun ScoresScreen(
                 onClearTeamSearch()
                 onOpenFavoriteTeam(fav)
             },
+            regionState = regionState,
+            onSelectRegion = onSelectRegion,
+            onLocateRegion = onLocateRegion,
+            onLocationPermissionDenied = onLocationPermissionDenied,
             onDismiss = { showTeamPicker = false }
         )
     }
@@ -1020,20 +1046,26 @@ private fun EmptyTrackingHomeState(
                     )
                 }
         ) {
-            val orbitOffsets = listOf(
-                Triple(Icons.Rounded.SportsBasketball, -64.dp, -46.dp),
-                Triple(Icons.Rounded.SportsSoccer, 64.dp, -46.dp),
-                Triple(Icons.Rounded.SportsBaseball, -64.dp, 46.dp),
-                Triple(Icons.Rounded.SportsFootball, 64.dp, 46.dp)
-            )
+            val orbitOffsets = remember {
+                listOf(
+                    Triple(Icons.Rounded.SportsBasketball, -64.dp, -46.dp),
+                    Triple(Icons.Rounded.SportsSoccer, 64.dp, -46.dp),
+                    Triple(Icons.Rounded.SportsBaseball, -64.dp, 46.dp),
+                    Triple(Icons.Rounded.SportsFootball, 64.dp, 46.dp)
+                )
+            }
+            val cloverShape = MaterialShapes.Clover4Leaf.toShape()
+            val heroCookieShape = MaterialShapes.Cookie9Sided.toShape()
+            val heroBurstShape = MaterialShapes.SoftBurst.toShape()
             orbitOffsets.forEachIndexed { idx, (icon, xOff, yOff) ->
                 val tint = when (idx % 3) {
                     0 -> primary
                     1 -> secondary
                     else -> tertiary
                 }
+                val badgeShape = if (idx % 2 == 0) cloverShape else heroCookieShape
                 Surface(
-                    shape = CircleShape,
+                    shape = badgeShape,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     tonalElevation = 2.dp,
                     modifier = Modifier
@@ -1041,7 +1073,7 @@ private fun EmptyTrackingHomeState(
                             translationX = xOff.toPx()
                             translationY = yOff.toPx()
                         }
-                        .size(36.dp)
+                        .size(40.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
@@ -1053,36 +1085,35 @@ private fun EmptyTrackingHomeState(
                     }
                 }
             }
-
             Box(
                 modifier = Modifier
-                    .size(104.dp)
+                    .size(108.dp)
                     .graphicsLayer {
                         val s = haloScale.value
                         scaleX = s
                         scaleY = s
                         alpha = haloAlpha.value
                     }
-                    .clip(CircleShape)
+                    .clip(heroCookieShape)
                     .background(primary)
             )
             Box(
                 modifier = Modifier
-                    .size(112.dp)
-                    .clip(CircleShape)
+                    .size(116.dp)
+                    .clip(heroCookieShape)
                     .background(primaryContainer.copy(alpha = 0.55f))
             )
             Surface(
-                shape = CircleShape,
+                shape = heroBurstShape,
                 color = primary,
                 modifier = Modifier
-                    .size(88.dp)
+                    .size(90.dp)
                     .graphicsLayer {
                         val s = pressScale.value
                         scaleX = s
                         scaleY = s
                     }
-                    .clip(CircleShape)
+                    .clip(heroBurstShape)
                     .clickable(
                         interactionSource = interactionSource,
                         indication = androidx.compose.material3.ripple(),
@@ -1107,8 +1138,7 @@ private fun EmptyTrackingHomeState(
 
         Text(
             text = title,
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.ExtraBold,
+            style = MaterialTheme.typography.headlineSmallEmphasized,
             color = MaterialTheme.colorScheme.onBackground,
             textAlign = TextAlign.Center
         )
@@ -1170,23 +1200,22 @@ private fun TrackedTeamsFilterStrip(
         verticalAlignment = Alignment.CenterVertically
     ) {
         item(key = "add_team_chip") {
-            Surface(
+            FilledTonalIconButton(
                 onClick = onAddTeamClick,
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer,
+                shapes = IconButtonDefaults.shapes(),
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                ),
                 modifier = Modifier
-                    .minimumInteractiveComponentSize()
                     .size(48.dp)
                     .testTag("home_strip_add_team_button")
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = addCd,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = addCd,
+                    modifier = Modifier.size(24.dp)
+                )
             }
         }
 
@@ -1427,10 +1456,11 @@ private fun DateSwitcherStrip(
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
     val coroutineScope = rememberCoroutineScope()
 
+    val dateHaptic = LocalHapticFeedback.current
     LaunchedEffect(selectedOffset) {
         val index = offsets.indexOf(selectedOffset)
         if (index >= 0) {
-            listState.animateScrollToItem((index - 1).coerceAtLeast(0))
+            listState.animateScrollToItem((index - 2).coerceAtLeast(0))
         }
     }
 
@@ -1512,16 +1542,22 @@ private fun DateSwitcherStrip(
                         animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                         label = "date_chip_fg"
                     )
+                    val chipScale by animateFloatAsState(
+                        targetValue = if (selected) 1.0f else 0.96f,
+                        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                        label = "date_chip_scale"
+                    )
                     Box(
                         modifier = Modifier
                             .height(48.dp)
                             .clip(CircleShape)
                             .selectable(selected = selected, role = Role.RadioButton) {
                                 if (selectedOffset != offset) {
+                                    dateHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onSelect(offset)
                                     coroutineScope.launch {
                                         val idx = offsets.indexOf(offset)
-                                        if (idx >= 0) listState.animateScrollToItem((idx - 1).coerceAtLeast(0))
+                                        if (idx >= 0) listState.animateScrollToItem((idx - 2).coerceAtLeast(0))
                                     }
                                 }
                             }
@@ -1531,6 +1567,10 @@ private fun DateSwitcherStrip(
                         Box(
                             modifier = Modifier
                                 .height(36.dp)
+                                .graphicsLayer {
+                                    scaleX = chipScale
+                                    scaleY = chipScale
+                                }
                                 .clip(CircleShape)
                                 .background(bgColor)
                                 .padding(horizontal = 16.dp),
@@ -1538,8 +1578,11 @@ private fun DateSwitcherStrip(
                         ) {
                             Text(
                                 text = label,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                style = if (selected) {
+                                    MaterialTheme.typography.labelLargeEmphasized
+                                } else {
+                                    MaterialTheme.typography.labelLarge
+                                },
                                 color = fgColor,
                                 maxLines = 2
                             )
@@ -1550,26 +1593,25 @@ private fun DateSwitcherStrip(
         }
 
         val isCustomDate = selectedOffset !in -7..7
-        Surface(
-            onClick = { showDatePicker = true },
-            shape = CircleShape,
-            color = if (isCustomDate) {
-                MaterialTheme.colorScheme.primaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f)
-            },
+        FilledTonalIconToggleButton(
+            checked = isCustomDate,
+            onCheckedChange = { showDatePicker = true },
+            shapes = IconButtonDefaults.toggleableShapes(),
+            colors = IconButtonDefaults.filledTonalIconToggleButtonColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+            ),
             modifier = Modifier
                 .size(48.dp)
                 .testTag("date_picker_open_button")
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Rounded.CalendarMonth,
-                    contentDescription = strings.pickAnyDate,
-                    tint = if (isCustomDate) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+            Icon(
+                imageVector = Icons.Rounded.CalendarMonth,
+                contentDescription = strings.pickAnyDate,
+                modifier = Modifier.size(20.dp)
+            )
         }
     }
 
@@ -1636,9 +1678,8 @@ private fun SectionLabelHeader(
         }
         Text(
             text = title,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleMediumEmphasized,
             color = MaterialTheme.colorScheme.onSurface,
-            fontWeight = FontWeight.ExtraBold,
             modifier = Modifier.semantics { heading() }
         )
         AnimatedContent(

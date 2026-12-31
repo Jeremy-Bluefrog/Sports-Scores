@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.provider.CalendarContract
 import android.widget.Toast
+import com.example.R
 
 /**
  * Zero-permission calendar event insertion helper using Android's standard
@@ -24,7 +25,7 @@ object CalendarIntentHelper {
         val safeEnd = safeStart + durationMinutes * 60_000L
         val noteWithReminder = buildString {
             if (description.isNotBlank()) append(description).append('\n')
-            append("建議提前 $reminderLeadMinutes 分鐘提醒")
+            append(context.getString(R.string.calendar_reminder_note_format, reminderLeadMinutes))
         }
         val intent = Intent(Intent.ACTION_INSERT).apply {
             data = CalendarContract.Events.CONTENT_URI
@@ -41,7 +42,7 @@ object CalendarIntentHelper {
             context.startActivity(intent)
             true
         }.getOrElse {
-            Toast.makeText(context, "找不到可用的行事曆應用程式", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, context.getString(R.string.calendar_no_app_toast), Toast.LENGTH_SHORT).show()
             false
         }
     }

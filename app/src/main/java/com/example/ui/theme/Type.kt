@@ -19,61 +19,63 @@ val GoogleSansFlexFamily = FontFamily(
 val PulseSportTypography = Typography(
     displayLarge = TextStyle(
         fontFamily = GoogleSansFlexFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 52.sp,
-        lineHeight = 56.sp,
-        letterSpacing = (-0.5).sp
+        fontWeight = FontWeight.Normal,
+        fontSize = 57.sp,
+        lineHeight = 64.sp,
+        letterSpacing = (-0.25).sp
     ),
     displayMedium = TextStyle(
         fontFamily = GoogleSansFlexFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 40.sp,
-        lineHeight = 44.sp,
-        letterSpacing = (-0.25).sp
+        fontWeight = FontWeight.Normal,
+        fontSize = 45.sp,
+        lineHeight = 52.sp,
+        letterSpacing = 0.sp
     ),
     displaySmall = TextStyle(
         fontFamily = GoogleSansFlexFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 32.sp,
-        lineHeight = 36.sp,
+        fontWeight = FontWeight.Normal,
+        fontSize = 36.sp,
+        lineHeight = 44.sp,
         letterSpacing = 0.sp
     ),
     headlineLarge = TextStyle(
         fontFamily = GoogleSansFlexFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 26.sp,
-        lineHeight = 32.sp,
-        letterSpacing = (-0.3).sp
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 32.sp,
+        lineHeight = 40.sp,
+        letterSpacing = 0.sp
     ),
     headlineMedium = TextStyle(
         fontFamily = GoogleSansFlexFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 22.sp,
-        lineHeight = 28.sp,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 28.sp,
+        lineHeight = 36.sp,
         letterSpacing = (-0.2).sp
     ),
     headlineSmall = TextStyle(
         fontFamily = GoogleSansFlexFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 18.sp,
-        lineHeight = 24.sp
+        fontSize = 24.sp,
+        lineHeight = 32.sp,
+        letterSpacing = 0.sp
     ),
     titleLarge = TextStyle(
         fontFamily = GoogleSansFlexFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 19.sp,
-        lineHeight = 24.sp
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
+        letterSpacing = 0.sp
     ),
     titleMedium = TextStyle(
         fontFamily = GoogleSansFlexFamily,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Medium,
         fontSize = 16.sp,
-        lineHeight = 22.sp,
-        letterSpacing = 0.1.sp
+        lineHeight = 24.sp,
+        letterSpacing = 0.15.sp
     ),
     titleSmall = TextStyle(
         fontFamily = GoogleSansFlexFamily,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Medium,
         fontSize = 14.sp,
         lineHeight = 20.sp,
         letterSpacing = 0.1.sp
@@ -81,100 +83,102 @@ val PulseSportTypography = Typography(
     bodyLarge = TextStyle(
         fontFamily = GoogleSansFlexFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 15.sp,
-        lineHeight = 22.sp
+        fontSize = 16.sp,
+        lineHeight = 24.sp,
+        letterSpacing = 0.5.sp
     ),
     bodyMedium = TextStyle(
         fontFamily = GoogleSansFlexFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
-        lineHeight = 21.sp
+        lineHeight = 20.sp,
+        letterSpacing = 0.25.sp
     ),
     bodySmall = TextStyle(
         fontFamily = GoogleSansFlexFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 12.5.sp,
-        lineHeight = 18.sp
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.4.sp
     ),
     labelLarge = TextStyle(
         fontFamily = GoogleSansFlexFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 13.5.sp,
-        lineHeight = 18.sp,
-        letterSpacing = 0.15.sp
+        fontWeight = FontWeight.Medium,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.1.sp
     ),
     labelMedium = TextStyle(
         fontFamily = GoogleSansFlexFamily,
         fontWeight = FontWeight.Medium,
-        fontSize = 11.5.sp,
-        lineHeight = 15.sp,
-        letterSpacing = 0.2.sp
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.5.sp
     ),
     labelSmall = TextStyle(
         fontFamily = GoogleSansFlexFamily,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
-        lineHeight = 14.sp,
-        letterSpacing = 0.2.sp
+        lineHeight = 16.sp,
+        letterSpacing = 0.5.sp
     ),
-    // Material 3 Expressive emphasized variants: same sizes as the baseline
-    // roles above, one weight step heavier. Without these, M3 components
-    // that use emphasized styles for selected/emphasized states (navigation
-    // bar selected label, buttons, chips) fall back to the library defaults
-    // in the platform font instead of Google Sans Flex.
+    // Material 3 Expressive emphasized type scale (m3.material.io/styles/typography/type-scale-tokens):
+    // Distinct heavier weights + tighter display/headline tracking paired with Google Sans Flex.
     displayLargeEmphasized = TextStyle(
         fontFamily = GoogleSansFlexFamily,
         fontWeight = FontWeight.ExtraBold,
-        fontSize = 52.sp,
-        lineHeight = 56.sp,
+        fontSize = 57.sp,
+        lineHeight = 64.sp,
         letterSpacing = (-0.5).sp
     ),
     displayMediumEmphasized = TextStyle(
         fontFamily = GoogleSansFlexFamily,
         fontWeight = FontWeight.ExtraBold,
-        fontSize = 40.sp,
-        lineHeight = 44.sp,
+        fontSize = 45.sp,
+        lineHeight = 52.sp,
         letterSpacing = (-0.25).sp
     ),
     displaySmallEmphasized = TextStyle(
         fontFamily = GoogleSansFlexFamily,
-        fontWeight = FontWeight.ExtraBold,
-        fontSize = 32.sp,
-        lineHeight = 36.sp,
-        letterSpacing = 0.sp
+        fontWeight = FontWeight.Bold,
+        fontSize = 36.sp,
+        lineHeight = 44.sp,
+        letterSpacing = (-0.1).sp
     ),
     headlineLargeEmphasized = TextStyle(
         fontFamily = GoogleSansFlexFamily,
         fontWeight = FontWeight.ExtraBold,
-        fontSize = 26.sp,
-        lineHeight = 32.sp,
+        fontSize = 32.sp,
+        lineHeight = 40.sp,
         letterSpacing = (-0.3).sp
     ),
     headlineMediumEmphasized = TextStyle(
         fontFamily = GoogleSansFlexFamily,
         fontWeight = FontWeight.ExtraBold,
-        fontSize = 22.sp,
-        lineHeight = 28.sp,
-        letterSpacing = (-0.2).sp
+        fontSize = 28.sp,
+        lineHeight = 36.sp,
+        letterSpacing = (-0.25).sp
     ),
     headlineSmallEmphasized = TextStyle(
         fontFamily = GoogleSansFlexFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 18.sp,
-        lineHeight = 24.sp
+        fontSize = 24.sp,
+        lineHeight = 32.sp,
+        letterSpacing = (-0.1).sp
     ),
     titleLargeEmphasized = TextStyle(
         fontFamily = GoogleSansFlexFamily,
-        fontWeight = FontWeight.ExtraBold,
-        fontSize = 19.sp,
-        lineHeight = 24.sp
+        fontWeight = FontWeight.Bold,
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
+        letterSpacing = 0.sp
     ),
     titleMediumEmphasized = TextStyle(
         fontFamily = GoogleSansFlexFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 16.sp,
-        lineHeight = 22.sp,
-        letterSpacing = 0.1.sp
+        lineHeight = 24.sp,
+        letterSpacing = 0.15.sp
     ),
     titleSmallEmphasized = TextStyle(
         fontFamily = GoogleSansFlexFamily,
@@ -186,41 +190,44 @@ val PulseSportTypography = Typography(
     bodyLargeEmphasized = TextStyle(
         fontFamily = GoogleSansFlexFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 15.sp,
-        lineHeight = 22.sp
+        fontSize = 16.sp,
+        lineHeight = 24.sp,
+        letterSpacing = 0.25.sp
     ),
     bodyMediumEmphasized = TextStyle(
         fontFamily = GoogleSansFlexFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 14.sp,
-        lineHeight = 21.sp
+        lineHeight = 20.sp,
+        letterSpacing = 0.15.sp
     ),
     bodySmallEmphasized = TextStyle(
         fontFamily = GoogleSansFlexFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 12.5.sp,
-        lineHeight = 18.sp
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.25.sp
     ),
     labelLargeEmphasized = TextStyle(
         fontFamily = GoogleSansFlexFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 13.5.sp,
-        lineHeight = 18.sp,
-        letterSpacing = 0.15.sp
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.1.sp
     ),
     labelMediumEmphasized = TextStyle(
         fontFamily = GoogleSansFlexFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 11.5.sp,
-        lineHeight = 15.sp,
-        letterSpacing = 0.2.sp
+        fontWeight = FontWeight.Bold,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.4.sp
     ),
     labelSmallEmphasized = TextStyle(
         fontFamily = GoogleSansFlexFamily,
-        fontWeight = FontWeight.ExtraBold,
+        fontWeight = FontWeight.Bold,
         fontSize = 11.sp,
-        lineHeight = 14.sp,
-        letterSpacing = 0.2.sp
+        lineHeight = 16.sp,
+        letterSpacing = 0.4.sp
     )
 )
 

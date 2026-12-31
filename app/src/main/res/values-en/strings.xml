@@ -13,4 +13,7 @@
     <string name="widget_scores_desc">View your favorite teams and featured live scores on the home screen</string>
     <string name="widget_live_tag">LIVE</string>
     <string name="widget_empty_text">Open Sports Scores to sync today\'s games</string>
+
+    <string name="calendar_reminder_note_format">Suggested reminder: %1$d min before</string>
+    <string name="calendar_no_app_toast">No calendar app found</string>
 </resources>

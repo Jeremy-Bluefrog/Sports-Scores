@@ -13,4 +13,7 @@
     <string name="widget_scores_desc">在主屏幕实时查看主队与焦点赛事比分</string>
     <string name="widget_live_tag">实时</string>
     <string name="widget_empty_text">打开 Sports Scores 同步今日赛事比分</string>
+
+    <string name="calendar_reminder_note_format">建议提前 %1$d 分钟提醒</string>
+    <string name="calendar_no_app_toast">找不到可用的日历应用</string>
 </resources>

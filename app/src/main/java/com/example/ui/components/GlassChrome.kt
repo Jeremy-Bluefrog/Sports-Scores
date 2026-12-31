@@ -14,10 +14,12 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -31,8 +33,8 @@ import dev.chrisbanes.haze.blur.hazeBlur
 
 /**
  * Shared seamless progressive frosted-glass sticky header powered by Haze 2.3.
- * Uses transparent Haze background tint + a single vertical gradient scrim and fades
- * blur intensity smoothly all the way to 0f at the bottom edge (no hard divider seam).
+ * Reads animated blur and scrim alphas in the layer/draw phase so scrolling transitions
+ * never trigger per-frame recompositions of header content.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -45,21 +47,24 @@ fun ProgressiveGlassHeader(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val surfaceColor = MaterialTheme.colorScheme.background
-    val blurAlpha by animateFloatAsState(
+    val blurAlphaState = animateFloatAsState(
         targetValue = if (isScrolled) 1f else 0f,
         animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
         label = "glass_header_blur_alpha"
     )
-    val topScrimAlpha by animateFloatAsState(
+    val topScrimAlphaState = animateFloatAsState(
         targetValue = if (isScrolled) tintAlpha else 0.78f,
         animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "glass_header_top_alpha"
     )
-    val midScrimAlpha by animateFloatAsState(
+    val midScrimAlphaState = animateFloatAsState(
         targetValue = if (isScrolled) tintAlpha * 0.56f else 0.28f,
         animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "glass_header_mid_alpha"
     )
+    val shouldRenderBlur by remember {
+        derivedStateOf { blurAlphaState.value > 0.005f }
+    }
     val blurStyle = remember(blurRadius) {
         HazeBlurStyle {
             blurRadius(blurRadius)
@@ -75,14 +80,13 @@ fun ProgressiveGlassHeader(
     }
 
     Box(
-        modifier = modifier
-            .fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
     ) {
-        if (blurAlpha > 0.005f) {
+        if (shouldRenderBlur) {
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .graphicsLayer { alpha = blurAlpha }
+                    .graphicsLayer { alpha = blurAlphaState.value }
                     .hazeBlur(
                         input = HazeInput.Sources(hazeState),
                         style = blurStyle
@@ -92,15 +96,17 @@ fun ProgressiveGlassHeader(
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            surfaceColor.copy(alpha = topScrimAlpha),
-                            surfaceColor.copy(alpha = midScrimAlpha),
-                            Color.Transparent
+                .drawBehind {
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                surfaceColor.copy(alpha = topScrimAlphaState.value),
+                                surfaceColor.copy(alpha = midScrimAlphaState.value),
+                                Color.Transparent
+                            )
                         )
                     )
-                )
+                }
         )
         Column(modifier = Modifier.fillMaxWidth()) {
             content()
@@ -122,6 +128,15 @@ fun BoxScope.BottomProgressiveScrim(
 ) {
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val base = MaterialTheme.colorScheme.background
+    val scrimBrush = remember(base) {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.Transparent,
+                base.copy(alpha = 0.40f),
+                base.copy(alpha = 0.88f)
+            )
+        )
+    }
     val blurStyle = remember(blurRadius) {
         HazeBlurStyle {
             blurRadius(blurRadius)
@@ -150,14 +165,6 @@ fun BoxScope.BottomProgressiveScrim(
                     Modifier
                 }
             )
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        base.copy(alpha = 0.40f),
-                        base.copy(alpha = 0.88f)
-                    )
-                )
-            )
+            .background(scrimBrush)
     )
 }

@@ -16,6 +16,7 @@ enum class SportCategory(val label: String) {
     RACING("賽車"),
     VOLLEYBALL("排球"),
     RUGBY("橄欖球"),
+    LACROSSE("袋棍球"),
     AQUATICS("水上・游泳"),
     CRICKET("板球")
 }
@@ -156,7 +157,93 @@ enum class SportLeague(
     IPL("ipl", "IPL 板球", "IPL", "cricket", "8048", category = SportCategory.CRICKET, supportsStandings = false),
     BIG_BASH("bigbash", "Big Bash 板球", "BBL", "cricket", "8044", category = SportCategory.CRICKET, supportsStandings = false),
     NASCAR_TRUCK("nascartruck", "NASCAR 皮卡系列", "NASCAR皮卡", "racing", "nascar-truck", category = SportCategory.RACING, isIndividual = true, supportsStandings = false),
-    CHAMPIONS_TOUR("championstour", "PGA 冠軍巡迴賽", "冠軍巡迴", "golf", "champions-tour", category = SportCategory.GOLF, isIndividual = true, supportsStandings = false);
+    CHAMPIONS_TOUR("championstour", "PGA 冠軍巡迴賽", "冠軍巡迴", "golf", "champions-tour", category = SportCategory.GOLF, isIndividual = true, supportsStandings = false),
+    // Taiwan leagues (TPBL via official api.tpbl.basketball JSON API; CPBL/PLG/TW_SPORTS via Taiwan sports RSS feeds)
+    TPBL("tpbl", "TPBL 職籃", "TPBL", "", "", category = SportCategory.BASKETBALL, supportsStandings = true, supportsScoreboard = true),
+    CPBL("cpbl", "CPBL 中華職棒", "中職", "", "", category = SportCategory.BASEBALL, supportsStandings = false, supportsScoreboard = false),
+    PLG("plg", "P. LEAGUE+ 職籃", "PLG", "", "", category = SportCategory.BASKETBALL, supportsStandings = false, supportsScoreboard = false),
+    TW_SPORTS("tw_sports", "台灣體育快訊", "台體", "", "", category = SportCategory.ALL, supportsStandings = false, supportsScoreboard = false),
+    // Additional Asian / international leagues via ESPN
+    SAUDI_PRO("saudipro", "沙烏地職業聯賽", "沙職", "soccer", "ksa.1", category = SportCategory.SOCCER, isSoccer = true),
+    J2("j2", "J2 日乙足球", "J2", "soccer", "jpn.2", category = SportCategory.SOCCER, isSoccer = true),
+    J3("j3", "J3 日丙足球", "J3", "soccer", "jpn.3", category = SportCategory.SOCCER, isSoccer = true),
+    KLEAGUE2("kleague2", "K League 2 韓乙", "K2聯賽", "soccer", "kor.2", category = SportCategory.SOCCER, isSoccer = true),
+    // Verified international & regional soccer tournaments / leagues via ESPN
+    AFC_ASIAN_CUP("afcasiancup", "亞洲盃足球", "亞洲盃", "soccer", "afc.asian.cup", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    AFCON("afcon", "非洲國家盃", "非國盃", "soccer", "caf.nations", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    GOLD_CUP("goldcup", "中北美金盃", "金盃", "soccer", "concacaf.gold", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    COPA_AMERICA("copaamerica", "美洲盃足球", "美洲盃", "soccer", "conmebol.america", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    LEAGUES_CUP("leaguescup", "北美聯賽盃", "聯賽盃", "soccer", "concacaf.leagues.cup", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    US_OPEN_CUP("usopencup", "美國公開盃", "美公盃", "soccer", "usa.open", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    COPA_DO_BRASIL("copadobrasil", "巴西盃足球", "巴西盃", "soccer", "bra.copa_do_brazil", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    UAE_PRO("uaepro", "阿聯酋職業聯賽", "阿聯超", "soccer", "uae.1", category = SportCategory.SOCCER, isSoccer = true),
+    QATAR_SL("qatarsl", "卡達星級聯賽", "卡達聯", "soccer", "qat.1", category = SportCategory.SOCCER, isSoccer = true),
+    POLISH_EKSTR("polishekstr", "波蘭超聯", "波蘭超", "soccer", "pol.1", category = SportCategory.SOCCER, isSoccer = true),
+    RUSSIAN_PL("russianpl", "俄超足球", "俄超", "soccer", "rus.1", category = SportCategory.SOCCER, isSoccer = true),
+    UKRAINIAN_PL("ukrainianpl", "烏超足球", "烏超", "soccer", "ukr.1", category = SportCategory.SOCCER, isSoccer = true),
+    ROMANIAN_L1("romanianl1", "羅馬尼亞甲組", "羅甲", "soccer", "rou.1", category = SportCategory.SOCCER, isSoccer = true),
+    HUNGARIAN_NB1("hungariannb1", "匈牙利甲組", "匈甲", "soccer", "hun.1", category = SportCategory.SOCCER, isSoccer = true),
+    CROATIAN_HNL("croatianhnl", "克羅埃西亞甲組", "克甲", "soccer", "cro.1", category = SportCategory.SOCCER, isSoccer = true),
+    SERBIAN_SL("serbiansl", "塞爾維亞超聯", "塞超", "soccer", "srb.1", category = SportCategory.SOCCER, isSoccer = true),
+    EGYPTIAN_PL("egyptianpl", "埃及超聯", "埃及超", "soccer", "egy.1", category = SportCategory.SOCCER, isSoccer = true),
+    ISRAELI_PL("israelipl", "以色列超聯", "以超", "soccer", "isr.1", category = SportCategory.SOCCER, isSoccer = true),
+    FRAUEN_BUND("frauenbund", "德甲女足聯賽", "德女足", "soccer", "ger.w.1", category = SportCategory.SOCCER, isSoccer = true),
+    SERIEA_WOMEN("serieawomen", "義甲女足聯賽", "義女足", "soccer", "ita.w.1", category = SportCategory.SOCCER, isSoccer = true),
+    // Verified multi-sport leagues via ESPN
+    NBL_AU("nblau", "NBL 澳洲職籃", "NBL", "basketball", "nbl", category = SportCategory.BASKETBALL),
+    COLLEGE_SOFTBALL("collegesoftball", "NCAA 壘球", "NCAA壘", "baseball", "college-softball", category = SportCategory.BASEBALL, supportsStandings = false),
+    AFL("afl", "AFL 澳式足球", "AFL", "australian-football", "afl", category = SportCategory.FOOTBALL),
+    NASCAR_XFINITY("nascarxfinity", "NASCAR Xfinity", "Xfinity", "racing", "nascar-secondary", category = SportCategory.RACING, isIndividual = true, supportsStandings = false),
+    SIX_NATIONS("sixnations", "六國橄欖球錦標賽", "六國賽", "rugby", "180659", category = SportCategory.RUGBY, supportsStandings = false),
+    TOP_14("top14", "法國 Top 14 橄欖球", "Top 14", "rugby", "270559", category = SportCategory.RUGBY, supportsStandings = false),
+    RUGBY_CHAMPIONSHIP("rugbychamp", "南半球橄欖球錦標賽", "南橄賽", "rugby", "244293", category = SportCategory.RUGBY, supportsStandings = false),
+    CHAMPIONS_CUP_RUGBY("champcuprugby", "歐洲橄欖球冠軍盃", "歐橄冠", "rugby", "271937", category = SportCategory.RUGBY, supportsStandings = false),
+    NCAA_FH("ncaafh", "NCAA 曲棍球", "NCAA曲", "field-hockey", "womens-college-field-hockey", category = SportCategory.HOCKEY, supportsStandings = false),
+    // Additional Taiwan / Asian leagues via real Taiwan sports RSS feeds
+    NPB("npb", "NPB 日本職棒", "日職", "", "", category = SportCategory.BASEBALL, supportsStandings = false, supportsScoreboard = false),
+    KBO("kbo", "KBO 韓國職棒", "韓職", "", "", category = SportCategory.BASEBALL, supportsStandings = false, supportsScoreboard = false),
+    EASL("easl", "EASL 東亞超級聯賽", "東超", "", "", category = SportCategory.BASKETBALL, supportsStandings = false, supportsScoreboard = false),
+    B_LEAGUE("bleague", "B.League 日本職籃", "B聯盟", "", "", category = SportCategory.BASKETBALL, supportsStandings = false, supportsScoreboard = false),
+    SBL("sbl", "SBL 超級籃球聯賽", "SBL", "", "", category = SportCategory.BASKETBALL, supportsStandings = false, supportsScoreboard = false),
+    TVL("tvl", "企業排球聯賽", "企排", "", "", category = SportCategory.VOLLEYBALL, supportsStandings = false, supportsScoreboard = false),
+    HBL("hbl", "HBL 高中籃球聯賽", "HBL", "", "", category = SportCategory.BASKETBALL, supportsStandings = false, supportsScoreboard = false),
+    UBA("uba", "UBA 大專籃球聯賽", "UBA", "", "", category = SportCategory.BASKETBALL, supportsStandings = false, supportsScoreboard = false),
+    TPVL("tpvl", "TPVL 台灣職排", "TPVL", "", "", category = SportCategory.VOLLEYBALL, supportsStandings = false, supportsScoreboard = false),
+    TFPL("tfpl", "台灣企業甲級足球", "企甲", "", "", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false, supportsScoreboard = false),
+    MULAN("mulan", "台灣木蘭女足聯賽", "木蘭女足", "", "", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false, supportsScoreboard = false),
+    // Verified Lacrosse, Hockey, Rugby, Cricket & International Soccer Cups/Qualifiers via ESPN
+    PLL("pll", "PLL 袋棍球", "PLL", "lacrosse", "pll", category = SportCategory.LACROSSE),
+    NLL("nll", "NLL 室內袋棍球", "NLL", "lacrosse", "nll", category = SportCategory.LACROSSE),
+    NCAAM_LAX("ncaamlax", "NCAA 男袋棍球", "NCAA男袋", "lacrosse", "mens-college-lacrosse", category = SportCategory.LACROSSE, supportsStandings = false),
+    NCAAW_LAX("ncaawlax", "NCAA 女袋棍球", "NCAA女袋", "lacrosse", "womens-college-lacrosse", category = SportCategory.LACROSSE, supportsStandings = false),
+    PWHL("pwhl", "PWHL 女子冰球", "PWHL", "hockey", "pwhl", category = SportCategory.HOCKEY),
+    RUGBY_WC("rugbywc", "世界盃橄欖球賽", "橄世界盃", "rugby", "164205", category = SportCategory.RUGBY, supportsStandings = false),
+    MLR("mlr", "MLR 美國職橄", "MLR", "rugby", "289262", category = SportCategory.RUGBY, supportsStandings = false),
+    ICC_CRICKET("icc", "ICC 國際板球賽", "ICC板球", "cricket", "8050", category = SportCategory.CRICKET, supportsStandings = false),
+    AFC_CUP("afccup", "亞足聯盃", "亞足聯盃", "soccer", "afc.cup", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    WCQ_AFC("wcqafc", "世足亞太資格賽", "亞足預", "soccer", "fifa.worldq.afc", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    WCQ_UEFA("wcquefa", "世足歐洲資格賽", "歐足預", "soccer", "fifa.worldq.uefa", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    WCQ_CONMEBOL("wcqconmebol", "世足南美資格賽", "南美預", "soccer", "fifa.worldq.conmebol", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    WCQ_CONCACAF("wcqconcacaf", "世足中北美資格賽", "中北美預", "soccer", "fifa.worldq.concacaf", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    WCQ_CAF("wcqcaf", "世足非洲資格賽", "非洲預", "soccer", "fifa.worldq.caf", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    EURO_QUALIFIERS("euroq", "歐洲盃資格賽", "歐預賽", "soccer", "uefa.euroq", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    FIFA_FRIENDLY("fifafriendly", "國際足球友誼賽", "國際友誼", "soccer", "fifa.friendly", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    WNATIONS_LEAGUE("wnations", "女足歐洲國家聯賽", "女歐國聯", "soccer", "uefa.w.nations", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    WFA_CUP("wfacup", "英格蘭女足總盃", "女足總盃", "soccer", "eng.w.fa", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    COMMUNITY_SHIELD("communityshield", "英格蘭社區盾", "社區盾", "soccer", "eng.charity", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    SUPERCOPA_ESP("supercopa", "西班牙超級盃", "西超盃", "soccer", "esp.super_cup", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    SUPERCOPPA_ITA("supercoppa", "義大利超級盃", "義超盃", "soccer", "ita.super_cup", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    DFL_SUPERCUP("dflsupercup", "德國超級盃", "德超盃", "soccer", "ger.super_cup", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    TROPHEE_CHAMP("trophee", "法國超級盃", "法超盃", "soccer", "fra.trophee_des_champions", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    EURO_U21("eurou21", "U21 歐青賽", "U21歐青", "soccer", "uefa.euro_u21", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    OLYMPIC_SOCCER("olympicsoccer", "奧運足球賽", "奧運足", "soccer", "fifa.olympics", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    TACA_PORTUGAL("tacaportugal", "葡萄牙盃", "葡盃", "soccer", "por.taca_de_portugal", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    KNVB_BEKER("knvbbeker", "荷蘭盃", "荷蘭盃", "soccer", "ned.cup", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    TURKISH_CUP("turkishcup", "土耳其盃", "土盃", "soccer", "tur.cup", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    BELGIAN_CUP("belgiancup", "比利時盃", "比盃", "soccer", "bel.cup", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    COPA_ARGENTINA("copaarg", "阿根廷盃", "阿盃", "soccer", "arg.copa", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    NCAAM_SOCCER("ncaamsoccer", "NCAA 男足", "NCAA男足", "soccer", "usa.ncaa.m.1", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false),
+    NCAAW_SOCCER("ncaawsoccer", "NCAA 女足", "NCAA女足", "soccer", "usa.ncaa.w.1", category = SportCategory.SOCCER, isSoccer = true, supportsStandings = false);
 
     companion object {
         val activeLeagues: List<SportLeague> = entries.filter { it != ALL }
@@ -165,15 +252,15 @@ enum class SportLeague(
         val standingLeagues: List<SportLeague> = activeLeagues.filter { it.supportsStandings }
         val activeCategories: List<SportCategory> = SportCategory.entries.filter { it != SportCategory.ALL }
         private val preferredDirectoryOrder: List<SportLeague> = listOf(
-            NBA, EPL, MLB, NFL, NHL, UCL, LALIGA, SERIEA, BUNDESLIGA, LIGUE1,
-            MLS, J1, KLEAGUE, WNBA, NCAAB, NCAAF, NRL
+            TPBL, NBA, EPL, MLB, NFL, NHL, UCL, LALIGA, SERIEA, BUNDESLIGA, LIGUE1,
+            MLS, J1, KLEAGUE, SAUDI_PRO, NBL_AU, AFL, PWHL, PLL, WNBA, NCAAB, NCAAF, NRL
         )
         val directoryLeagues: List<SportLeague> =
-            (preferredDirectoryOrder + scoreboardLeagues.filter { !it.isIndividual && it.sportPath.isNotBlank() && it.leaguePath.isNotBlank() })
+            (preferredDirectoryOrder + scoreboardLeagues.filter { !it.isIndividual && (it == TPBL || (it.sportPath.isNotBlank() && it.leaguePath.isNotBlank())) })
                 .distinct()
         private val byId: Map<String, SportLeague> = entries.associateBy { it.id }
         private val pathLeagues: List<SportLeague> =
-            entries.filter { it != ALL && it.supportsScoreboard && !it.isIndividual }
+            entries.filter { it != ALL && it.supportsScoreboard && !it.isIndividual && it.sportPath.isNotBlank() && it.leaguePath.isNotBlank() }
         private val bySportAndLeague: Map<String, SportLeague> = buildMap {
             for (league in pathLeagues) {
                 putIfAbsent(

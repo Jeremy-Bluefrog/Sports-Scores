@@ -63,6 +63,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
@@ -97,6 +98,8 @@ import com.example.data.model.MatchItem
 import com.example.data.model.SportLeague
 import com.example.data.model.TeamDirectoryEntry
 import com.example.data.model.TeamInfo
+import com.example.ui.components.RegionPickerSheet
+import com.example.ui.components.RegionRecommendationChip
 import com.example.ui.components.TeamLogoBadge
 import com.example.ui.components.contrastOnAccent
 import com.example.ui.components.readableTeamAccent
@@ -105,6 +108,10 @@ import com.example.ui.i18n.appStrings
 import com.example.ui.i18n.extraStrings
 import com.example.ui.i18n.localizedShortName
 import com.example.ui.viewmodel.TeamPickerUiState
+import com.example.util.RegionUiState
+import com.example.util.SportRegion
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -125,6 +132,10 @@ fun TeamPickerSheet(
     ) -> Unit,
     onRemoveFavoriteTeam: (String) -> Unit,
     onPreviewTeamSchedule: (FavoriteTeam) -> Unit,
+    regionState: RegionUiState = RegionUiState(),
+    onSelectRegion: (SportRegion?) -> Unit = {},
+    onLocateRegion: () -> Unit = {},
+    onLocationPermissionDenied: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val strings = appStrings
@@ -134,27 +145,25 @@ fun TeamPickerSheet(
     val focusManager = LocalFocusManager.current
     val motion = MaterialTheme.motionScheme
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var showRegionPicker by remember { mutableStateOf(false) }
 
     val favKeys = remember(favoriteTeams) { favoriteTeams.map { it.teamKey }.toSet() }
     val query = pickerState.searchQuery
     val trimmedQuery = query.trim()
     val isSearchMode = trimmedQuery.isNotEmpty()
+    val recommendedLeagues = remember(pickerState.recommendedLeagues, regionState.activeRegion) {
+        pickerState.recommendedLeagues.ifEmpty { regionState.activeRegion.teamDirectoryLeagues }
+    }
 
     LaunchedEffect(Unit) {
         onPreloadTeams(false)
     }
 
-    // Unified pool of all real teams across loaded leagues + active scoreboard matches (no sport switching needed).
+    // Unified pool of all real teams across recommended regional leagues + active scoreboard matches (no sport switching needed).
     // Intentionally excludes live favKeys from sort order so rows never jump under the user's thumb while toggling.
-    val allKnownTeams = remember(pickerState.teamsByLeague, matches, locale) {
+    val allKnownTeams = remember(pickerState.teamsByLeague, matches, locale, recommendedLeagues) {
         val byKey = LinkedHashMap<String, TeamDirectoryEntry>()
-        val leaguePriority = mapOf(
-            SportLeague.NBA to 0,
-            SportLeague.EPL to 1,
-            SportLeague.MLB to 2,
-            SportLeague.NFL to 3,
-            SportLeague.NHL to 4
-        )
+        val leaguePriority = recommendedLeagues.withIndex().associate { (idx, lg) -> lg to idx }
         // Prefer scoreboard teams first so today's teams always appear immediately.
         for (m in matches) {
             if (m.league.isIndividual) continue
@@ -278,8 +287,7 @@ fun TeamPickerSheet(
                 Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                     Text(
                         text = extra.teamPickerTitle,
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.ExtraBold,
+                        style = MaterialTheme.typography.headlineSmallEmphasized,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.semantics { heading() }
                     )
@@ -343,6 +351,7 @@ fun TeamPickerSheet(
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onClearSearch()
                                 },
+                                shapes = IconButtonDefaults.shapes(),
                                 modifier = Modifier.testTag("team_picker_search_clear")
                             ) {
                                 Icon(Icons.Rounded.Close, contentDescription = extra.clearSearchCd)
@@ -385,6 +394,21 @@ fun TeamPickerSheet(
                         )
                     }
                 }
+            }
+
+            // Location-based league recommendation chip (tap to locate or switch region)
+            AnimatedVisibility(
+                visible = !isSearchMode,
+                enter = expandVertically(motion.fastSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
+                exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec())
+            ) {
+                RegionRecommendationChip(
+                    regionState = regionState,
+                    leagues = recommendedLeagues,
+                    onClick = { showRegionPicker = true },
+                    testTag = "team_picker_region_chip",
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)
+                )
             }
 
             // Currently followed teams quick strip (always visible when empty search)
@@ -672,6 +696,16 @@ fun TeamPickerSheet(
             }
         }
     }
+
+    if (showRegionPicker) {
+        RegionPickerSheet(
+            regionState = regionState,
+            onSelectRegion = onSelectRegion,
+            onLocateWithPermission = onLocateRegion,
+            onLocationPermissionDenied = onLocationPermissionDenied,
+            onDismiss = { showRegionPicker = false }
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -811,6 +845,7 @@ private fun TeamPickerRow(
             }
             IconButton(
                 onClick = onPreviewSchedule,
+                shapes = IconButtonDefaults.shapes(),
                 modifier = Modifier.testTag("team_picker_schedule_${entry.teamKey}")
             ) {
                 Box(

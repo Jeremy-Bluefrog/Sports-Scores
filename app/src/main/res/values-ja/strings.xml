@@ -13,4 +13,7 @@
     <string name="widget_scores_desc">ホーム画面でお気に入りチームや注目試合の速報を確認できます</string>
     <string name="widget_live_tag">速報</string>
     <string name="widget_empty_text">Sports Scores を開いて本日の試合スコアを同期</string>
+
+    <string name="calendar_reminder_note_format">%1$d分前のリマインダーをおすすめします</string>
+    <string name="calendar_no_app_toast">利用可能なカレンダーアプリが見つかりません</string>
 </resources>

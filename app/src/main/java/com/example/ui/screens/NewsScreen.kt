@@ -55,7 +55,9 @@ import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircleFilled
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.DropdownMenuItem
@@ -119,14 +121,17 @@ import com.example.data.model.NewsArticle
 import com.example.data.model.NewsTranslation
 import com.example.data.model.SavedNewsArticle
 import com.example.data.model.SportLeague
-import com.example.ui.components.LeagueFilterRow
 import com.example.ui.components.LiveVideoPlayerCard
 import com.example.ui.components.PredictiveBackGestureController
 import com.example.ui.components.ProgressiveGlassHeader
+import com.example.ui.components.RegionPickerSheet
+import com.example.ui.components.RegionRecommendationChip
 import com.example.ui.components.SettingsActionButton
 import com.example.ui.components.leagueIcon
 import com.example.ui.components.predictiveBackSurface
 import com.example.ui.components.segmentedListItemShape
+import com.example.util.RegionUiState
+import com.example.util.SportRegion
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -139,10 +144,14 @@ import com.example.ui.viewmodel.StandingsNewsUiState
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import com.example.util.openSafeExternalUrl
+import com.example.util.parseSafeWebUri
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import java.util.Locale
+import kotlin.coroutines.resume
 
 private val articleHttpClient: okhttp3.OkHttpClient by lazy {
     okhttp3.OkHttpClient.Builder()
@@ -176,6 +185,13 @@ private fun decodeArticleEntities(text: String): String {
     return numericDecoded
         .replace("&quot;", "\"")
         .replace("&apos;", "'")
+        .replace("&rsquo;", "\u2019")
+        .replace("&lsquo;", "\u2018")
+        .replace("&rdquo;", "\u201D")
+        .replace("&ldquo;", "\u201C")
+        .replace("&mdash;", "\u2014")
+        .replace("&ndash;", "\u2013")
+        .replace("&hellip;", "\u2026")
         .replace("&lt;", "<")
         .replace("&gt;", ">")
         .replace("&nbsp;", " ")
@@ -184,6 +200,7 @@ private fun decodeArticleEntities(text: String): String {
 }
 // Parsed full-text paragraphs per article id, so reopening the same story
 // does not re-download and re-parse the whole page. Bounded LRU.
+private val articleStripNoiseRegex = Regex("<(script|style|noscript)[^>]*>.*?</\\1>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
 private val articleParagraphRegex = Regex("<p[^>]*>(.*?)</p>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
 private val articleTagRegex = Regex("<[^>]+>")
 private val articleWhitespaceRegex = Regex("\\s+")
@@ -208,6 +225,10 @@ fun NewsScreen(
     onOpenSettings: () -> Unit = {},
     savedNews: List<SavedNewsArticle> = emptyList(),
     onToggleSaveArticle: (NewsArticle) -> Unit = {},
+    regionState: RegionUiState = RegionUiState(),
+    onSelectRegion: (SportRegion?) -> Unit = {},
+    onLocateRegion: () -> Unit = {},
+    onLocationPermissionDenied: () -> Unit = {},
     hazeState: HazeState = rememberHazeState(),
     modifier: Modifier = Modifier
 ) {
@@ -215,28 +236,31 @@ fun NewsScreen(
     val targetLangCode = strings.language.googleTranslateCode
     var showFeedTranslations by remember { mutableStateOf(true) }
     var readerArticle by remember { mutableStateOf<NewsArticle?>(null) }
+    var showRegionPicker by remember { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
-    var newsFilter by rememberSaveable { mutableStateOf(0) } // 0=All, 1=Video, 2=Saved
+    var newsFilter by rememberSaveable { mutableIntStateOf(0) } // 0=All, 1=Video, 2=Saved
+    val recommendedLeagues = remember(state.recommendedNewsLeagues, regionState.activeRegion) {
+        state.recommendedNewsLeagues.ifEmpty { regionState.activeRegion.newsLeagues }
+    }
     val videoScope = rememberCoroutineScope()
     val videoBackController = remember { PredictiveBackGestureController() }
     var videoHeightPx by remember { mutableFloatStateOf(400f) }
 
-    PredictiveBackHandler(enabled = activeVideo != null && readerArticle == null) { progressFlow: Flow<BackEventCompat> ->
-        var initialTouchY: Float? = null
+    val videoHaptic = LocalHapticFeedback.current
+    val hasPlayableVideo = activeVideo != null && !activeVideo.streamUrl.isNullOrBlank()
+    PredictiveBackHandler(enabled = hasPlayableVideo && readerArticle == null) { progressFlow: Flow<BackEventCompat> ->
+        val gen = videoBackController.beginGesture()
         try {
-            progressFlow.collect { event ->
-                if (initialTouchY == null) initialTouchY = event.touchY
-                val yDelta = ((event.touchY - (initialTouchY ?: event.touchY)) /
-                    (videoHeightPx * 0.6f).coerceAtLeast(1f)).coerceIn(-1f, 1f)
-                videoBackController.update(
-                    progress = event.progress,
-                    edge = event.swipeEdge,
-                    yDeltaFraction = yDelta
-                )
-            }
+            videoBackController.collectProgress(
+                progressFlow = progressFlow,
+                viewportHeightPx = videoHeightPx,
+                haptic = videoHaptic,
+                yDeltaScale = 0.6f
+            )
+            videoBackController.endGesture()
             onCloseVideo()
             videoScope.launch {
-                videoBackController.resetImmediate()
+                videoBackController.resetIfGeneration(gen)
             }
         } catch (e: CancellationException) {
             videoScope.launch {
@@ -345,6 +369,8 @@ fun NewsScreen(
                     }
                 }
             } else if (state.news.isEmpty() && state.videos.isEmpty() && newsFilter != 2) {
+                val extra = extraStrings
+                val hasError = !state.newsError.isNullOrBlank()
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -358,20 +384,24 @@ fun NewsScreen(
                     ) {
                         Surface(
                             shape = CircleShape,
-                            color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f),
+                            color = if (hasError) {
+                                MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f)
+                            } else {
+                                MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f)
+                            },
                             modifier = Modifier.size(60.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Newspaper,
+                                    imageVector = if (hasError) Icons.Rounded.WifiOff else Icons.Rounded.Newspaper,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    tint = if (hasError) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onTertiaryContainer,
                                     modifier = Modifier.size(28.dp)
                                 )
                             }
                         }
                         Text(
-                            text = strings.noNewsFound,
+                            text = if (hasError) extra.newsErrorRetryTitle else strings.noNewsFound,
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -593,9 +623,7 @@ fun NewsScreen(
                                             if (!video.streamUrl.isNullOrBlank()) {
                                                 onPlayVideo(video)
                                             } else if (!video.externalUrl.isNullOrBlank()) {
-                                                runCatching {
-                                                    context.startActivity(Intent(Intent.ACTION_VIEW, video.externalUrl.toUri()))
-                                                }
+                                                openSafeExternalUrl(context, video.externalUrl)
                                             }
                                         }
                                     )
@@ -654,8 +682,20 @@ fun NewsScreen(
                         overflow = TextOverflow.Visible,
                         modifier = Modifier.semantics { heading() }
                     )
+                    val newsRecPreview = remember(recommendedLeagues, strings.language) {
+                        recommendedLeagues.take(4).joinToString(" · ") { it.localizedShortName(strings.language) }
+                    }
                     Text(
-                        text = state.selectedNewsLeague.localizedDisplayName(strings.language),
+                        text = if (state.selectedNewsLeague == SportLeague.ALL && newsRecPreview.isNotBlank()) {
+                            String.format(
+                                LocalLocale.current.platformLocale,
+                                extraStrings.newsRecSubtitleFormat,
+                                regionState.activeRegion.displayName(strings.language),
+                                newsRecPreview
+                            )
+                        } else {
+                            state.selectedNewsLeague.localizedDisplayName(strings.language)
+                        },
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2
@@ -687,6 +727,7 @@ fun NewsScreen(
                                 onTranslateFeed(state.news, targetLangCode)
                             }
                         },
+                        shapes = IconButtonDefaults.shapes(),
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
                             containerColor = containerColor,
                             contentColor = if (activeTrans) {
@@ -720,17 +761,27 @@ fun NewsScreen(
                 )
             }
 
-            LeagueFilterRow(
-                selectedLeague = state.selectedNewsLeague,
-                liveCounts = emptyMap(),
-                leagues = SportLeague.entries,
-                onSelect = onSelectLeague,
+            RegionRecommendationChip(
+                regionState = regionState,
+                leagues = recommendedLeagues,
+                onClick = { showRegionPicker = true },
+                testTag = "news_region_chip",
                 modifier = Modifier
                     .widthIn(max = 760.dp)
                     .align(Alignment.CenterHorizontally)
-                    .padding(bottom = 6.dp)
+                    .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp)
             )
         }
+    }
+
+    if (showRegionPicker) {
+        RegionPickerSheet(
+            regionState = regionState,
+            onSelectRegion = onSelectRegion,
+            onLocateWithPermission = onLocateRegion,
+            onLocationPermissionDenied = onLocationPermissionDenied,
+            onDismiss = { showRegionPicker = false }
+        )
     }
 
     readerArticle?.let { article ->
@@ -751,20 +802,45 @@ fun NewsScreen(
                 fullParagraphs = cachedParagraphs
                 return@LaunchedEffect
             }
+            val safeUri = parseSafeWebUri(article.articleUrl) ?: return@LaunchedEffect
             loadingFull = true
             val fetched = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching {
-                    val req = okhttp3.Request.Builder().url(url)
+                    val req = okhttp3.Request.Builder().url(safeUri.toString())
                         .header("User-Agent", "Mozilla/5.0 (Android) SportsScores")
                         .build()
-                    val html = articleHttpClient.newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) return@use ""
-                        val type = resp.header("Content-Type").orEmpty()
-                        if (type.isNotBlank() && !type.contains("html", ignoreCase = true)) return@use ""
-                        resp.body?.let { resp.peekBody(2_000_000L).string() }.orEmpty()
+                    val call = articleHttpClient.newCall(req)
+                    val html = suspendCancellableCoroutine<String> { cont ->
+                        cont.invokeOnCancellation { call.cancel() }
+                        call.enqueue(object : okhttp3.Callback {
+                            override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {
+                                if (cont.isActive) cont.resume("")
+                            }
+
+                            override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                                val bodyText = response.use { resp ->
+                                    if (!resp.isSuccessful) return@use ""
+                                    val type = resp.header("Content-Type").orEmpty()
+                                    if (type.isNotBlank() && !type.contains("html", ignoreCase = true)) return@use ""
+                                    val stream = resp.body?.byteStream() ?: return@use ""
+                                    val out = java.io.ByteArrayOutputStream()
+                                    val buf = ByteArray(8192)
+                                    var total = 0
+                                    while (total < 1_500_000) {
+                                        val read = stream.read(buf, 0, minOf(buf.size, 1_500_000 - total))
+                                        if (read <= 0) break
+                                        out.write(buf, 0, read)
+                                        total += read
+                                    }
+                                    out.toString(Charsets.UTF_8.name())
+                                }
+                                if (cont.isActive) cont.resume(bodyText)
+                            }
+                        })
                     }
+                    val cleanedHtml = articleStripNoiseRegex.replace(html, " ")
                     articleParagraphRegex
-                        .findAll(html)
+                        .findAll(cleanedHtml)
                         .map { m ->
                             decodeArticleEntities(m.groupValues[1].replace(articleTagRegex, ""))
                                 .replace(articleWhitespaceRegex, " ").trim()
@@ -862,87 +938,125 @@ fun NewsScreen(
                     }
                 }
 
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = article.publishedDisplay,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = FontWeight.Medium
-                    )
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val isSaved = article.id in savedIds
-                        val bookmarkBg by animateColorAsState(
-                            targetValue = if (isSaved) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
-                            label = "reader_bm_bg"
-                        )
-                        val bookmarkFg by animateColorAsState(
-                            targetValue = if (isSaved) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
-                            label = "reader_bm_fg"
-                        )
-                        FilledTonalIconButton(
-                            onClick = { onToggleSaveArticle(article) },
-                            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                containerColor = bookmarkBg,
-                                contentColor = bookmarkFg
-                            ),
-                            modifier = Modifier.testTag("reader_bookmark_button")
-                        ) {
-                            AnimatedBookmarkIcon(
-                                isSaved = isSaved,
-                                contentDescription = if (isSaved) extraStrings.unsaveArticleCd else extraStrings.saveArticleCd,
-                                tint = bookmarkFg,
-                                iconSize = 20.dp
-                            )
-                        }
-                        FilledTonalButton(
-                            enabled = !isTranslating,
-                            onClick = {
-                                when {
-                                    isTranslating -> Unit
-                                    translation == null -> {
-                                        showTranslationInReader = true
-                                        onTranslateArticle(article, targetLangCode)
-                                    }
-                                    else -> showTranslationInReader = !showTranslationInReader
-                                }
-                            },
-                            shapes = ButtonDefaults.shapes(),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        Text(
+                            text = article.publishedDisplay,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
-                                .height(48.dp)
-                                .testTag("reader_google_translate_button")
+                                .weight(1f)
+                                .padding(end = 12.dp)
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            if (isTranslating) {
-                                LoadingIndicator(modifier = Modifier.size(16.dp))
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Rounded.Translate,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
+                            val isSaved = article.id in savedIds
+                            val bookmarkBg by animateColorAsState(
+                                targetValue = if (isSaved) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                                label = "reader_bm_bg"
+                            )
+                            val bookmarkFg by animateColorAsState(
+                                targetValue = if (isSaved) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                                label = "reader_bm_fg"
+                            )
+                            FilledTonalIconButton(
+                                onClick = { onToggleSaveArticle(article) },
+                                shapes = IconButtonDefaults.shapes(),
+                                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = bookmarkBg,
+                                    contentColor = bookmarkFg
+                                ),
+                                modifier = Modifier.testTag("reader_bookmark_button")
+                            ) {
+                                AnimatedBookmarkIcon(
+                                    isSaved = isSaved,
+                                    contentDescription = if (isSaved) extraStrings.unsaveArticleCd else extraStrings.saveArticleCd,
+                                    tint = bookmarkFg,
+                                    iconSize = 20.dp
                                 )
                             }
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = when {
-                                    isTranslating -> strings.translatingViaGoogle
-                                    showingTranslated -> strings.showOriginalText
-                                    translation != null -> strings.showTranslatedText
-                                    else -> strings.translateViaGoogle
-                                },
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 2
+                            if (!article.articleUrl.isNullOrBlank()) {
+                                val shareArticleLabel = extraStrings.shareArticleCd
+                                FilledTonalIconButton(
+                                    onClick = {
+                                        val shareTitle = if (showingTranslated && translation != null) translation.headline else article.headline
+                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_TEXT, "${strings.shareScorePrefix}$shareTitle\n${article.articleUrl}")
+                                        }
+                                        runCatching {
+                                            context.startActivity(Intent.createChooser(shareIntent, shareArticleLabel))
+                                        }
+                                    },
+                                    shapes = IconButtonDefaults.shapes(),
+                                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                    ),
+                                    modifier = Modifier.testTag("reader_share_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Share,
+                                        contentDescription = shareArticleLabel,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    FilledTonalButton(
+                        enabled = !isTranslating,
+                        onClick = {
+                            when {
+                                isTranslating -> Unit
+                                translation == null -> {
+                                    showTranslationInReader = true
+                                    onTranslateArticle(article, targetLangCode)
+                                }
+                                else -> showTranslationInReader = !showTranslationInReader
+                            }
+                        },
+                        shapes = ButtonDefaults.shapes(),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("reader_google_translate_button")
+                    ) {
+                        if (isTranslating) {
+                            LoadingIndicator(modifier = Modifier.size(16.dp))
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Translate,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = when {
+                                isTranslating -> strings.translatingViaGoogle
+                                showingTranslated -> strings.showOriginalText
+                                translation != null -> strings.showTranslatedText
+                                else -> strings.translateViaGoogle
+                            },
+                            style = MaterialTheme.typography.labelLargeEmphasized,
+                            maxLines = 2
+                        )
                     }
                 }
 
@@ -1015,18 +1129,31 @@ fun NewsScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
+                if (!loadingFull && visibleParagraphs.isEmpty() && !article.articleUrl.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = extraStrings.newsArticleFallbackHint,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                        )
+                    }
+                }
 
                 if (!article.articleUrl.isNullOrBlank()) {
                     Button(
                         onClick = {
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, article.articleUrl.toUri()))
-                            }
+                            openSafeExternalUrl(context, article.articleUrl)
                         },
                         shapes = ButtonDefaults.shapes(),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(52.dp)
+                            .testTag("reader_open_original_button")
                     ) {
                         Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(8.dp))
@@ -1297,6 +1424,7 @@ private fun NewsLeadHeroCard(
                     .size(48.dp)
                     .clip(CircleShape)
                     .clickable(role = Role.Button) { saveHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onToggleSave() }
+                    .testTag("news_hero_save_${article.id}")
             ) {
                 val heroSaveBg by animateColorAsState(
                     targetValue = if (isSaved) MaterialTheme.colorScheme.primary else Color(0x99090D16),
@@ -1399,7 +1527,7 @@ private fun NewsCompactRowCard(
     onToggleSave: () -> Unit = {},
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    shape: Shape = MaterialTheme.shapes.medium
+    shape: Shape = MaterialTheme.shapes.largeIncreased
 ) {
     val strings = appStrings
     val saveHaptic = LocalHapticFeedback.current
@@ -1517,8 +1645,10 @@ private fun NewsCompactRowCard(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .size(48.dp)
+                        .clip(CircleShape)
                         .clickable(role = Role.Button) { saveHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onToggleSave() }
                         .padding(6.dp)
+                        .testTag("news_save_${article.id}")
                 ) {
                     val rowSaveBg by animateColorAsState(
                         targetValue = if (isSaved) MaterialTheme.colorScheme.primary else Color(0x99090D16),

@@ -1261,13 +1261,30 @@ object EspnParser {
             runCatching {
                 val headline = a.optCleanString("headline", "").trim()
                 if (headline.isBlank()) return@runCatching
-                val imgUrl = a.optJSONArray("images")?.optJSONObject(0)?.optCleanString("url")?.takeIf { it.startsWith("https://") }
-                val articleUrl = a.optJSONObject("links")?.optJSONObject("web")?.optCleanString("href")?.takeIf { it.startsWith("https://") }
+                val imgUrl = a.optJSONArray("images")?.optJSONObject(0)?.optCleanString("url")?.let { u ->
+                    when {
+                        u.startsWith("https://", ignoreCase = true) -> u
+                        u.startsWith("http://", ignoreCase = true) -> "https://" + u.substring(7)
+                        else -> null
+                    }
+                }
+                val articleUrl = a.optJSONObject("links")?.optJSONObject("web")?.optCleanString("href")?.let { u ->
+                    when {
+                        u.startsWith("https://", ignoreCase = true) -> u
+                        u.startsWith("http://", ignoreCase = true) -> "https://" + u.substring(7)
+                        else -> null
+                    }
+                }
                 val type = a.optCleanString("type", "")
                 val embeddedSource = a.optJSONObject("links")?.optJSONObject("source")
-                val mp4 = embeddedSource?.optJSONObject("HLS")?.optCleanString("href")?.takeIf { it.startsWith("https://") }
-                    ?: embeddedSource?.optJSONObject("HD")?.optCleanString("href")?.takeIf { it.startsWith("https://") }
-                    ?: embeddedSource?.optCleanString("href")?.takeIf { it.startsWith("https://") && (".mp4" in it || ".m3u8" in it) }
+                fun String.toHttpsOrNull(): String? = when {
+                    startsWith("https://", ignoreCase = true) -> this
+                    startsWith("http://", ignoreCase = true) -> "https://" + substring(7)
+                    else -> null
+                }
+                val mp4 = embeddedSource?.optJSONObject("HLS")?.optCleanString("href")?.toHttpsOrNull()
+                    ?: embeddedSource?.optJSONObject("HD")?.optCleanString("href")?.toHttpsOrNull()
+                    ?: embeddedSource?.optCleanString("href")?.toHttpsOrNull()?.takeIf { ".mp4" in it || ".m3u8" in it }
                 val isVideo = type.equals("Media", ignoreCase = true) || mp4 != null
 
                 val publishedIso = a.optCleanString("published", "")

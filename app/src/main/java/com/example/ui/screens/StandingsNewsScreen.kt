@@ -18,12 +18,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -57,6 +59,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -135,10 +139,10 @@ fun StandingsNewsScreen(
 ) {
     val strings = appStrings
     var selectedGroupIndex by remember(state.selectedStandingsLeague) { mutableIntStateOf(0) }
-    var selectedSubTab by rememberSaveable { mutableStateOf(0) }
+    var selectedSubTab by rememberSaveable { mutableIntStateOf(0) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var favoritesOnly by rememberSaveable { mutableStateOf(false) }
-    var sortMode by rememberSaveable { mutableStateOf(0) }
+    var sortMode by rememberSaveable { mutableIntStateOf(0) }
     val showRankingsTab = remember(state.selectedStandingsLeague, state.rankings) {
         state.selectedStandingsLeague in setOf(SportLeague.NCAAF, SportLeague.NCAAB, SportLeague.NCAAW) ||
             state.rankings.isNotEmpty()
@@ -367,11 +371,12 @@ fun StandingsNewsScreen(
                                         ToggleButton(
                                             checked = selected,
                                             onCheckedChange = { if (it) selectedGroupIndex = idx },
+                                            shapes = ToggleButtonDefaults.shapesFor(48.dp),
                                             modifier = Modifier.height(48.dp)
                                         ) {
                                             Text(
                                                 text = state.standings[idx].name,
-                                                style = MaterialTheme.typography.labelLarge,
+                                                style = if (selected) MaterialTheme.typography.labelLargeEmphasized else MaterialTheme.typography.labelLarge,
                                                 maxLines = 2
                                             )
                                         }
@@ -395,50 +400,46 @@ fun StandingsNewsScreen(
                                 testTag = "standings_search_input",
                                 modifier = Modifier.weight(1f)
                             )
-                            val favChipBg by animateColorAsState(
-                                targetValue = if (favoritesOnly) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer,
-                                animationSpec = motionScheme.fastEffectsSpec(),
-                                label = "standings_fav_chip_bg"
-                            )
-                            val favChipFg by animateColorAsState(
-                                targetValue = if (favoritesOnly) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                animationSpec = motionScheme.fastEffectsSpec(),
-                                label = "standings_fav_chip_fg"
-                            )
-                            Surface(
-                                onClick = { favoritesOnly = !favoritesOnly },
-                                shape = CircleShape,
-                                color = favChipBg,
-                                modifier = Modifier.height(48.dp).testTag("standings_favorites_only_chip")
+                            ToggleButton(
+                                checked = favoritesOnly,
+                                onCheckedChange = { favoritesOnly = it },
+                                shapes = ToggleButtonDefaults.shapesFor(48.dp),
+                                colors = ToggleButtonDefaults.colors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    checkedContainerColor = MaterialTheme.colorScheme.primary,
+                                    checkedContentColor = MaterialTheme.colorScheme.onPrimary
+                                ),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("standings_favorites_only_chip")
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier.padding(horizontal = 16.dp)
-                                ) {
-                                    AnimatedContent(
-                                        targetState = favoritesOnly,
-                                        transitionSpec = {
-                                            (scaleIn(motionScheme.fastSpatialSpec(), initialScale = 0.65f) + fadeIn(motionScheme.fastEffectsSpec()))
-                                                .togetherWith(scaleOut(motionScheme.fastSpatialSpec(), targetScale = 0.6f) + fadeOut(motionScheme.fastEffectsSpec()))
-                                        },
-                                        label = "standings_fav_icon"
-                                    ) { fav ->
-                                        Icon(
-                                            imageVector = if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                            contentDescription = null,
-                                            tint = favChipFg,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                    Text(
-                                        text = extra.favoritesOnly,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 2,
-                                        color = favChipFg
+                                AnimatedContent(
+                                    targetState = favoritesOnly,
+                                    transitionSpec = {
+                                        (scaleIn(motionScheme.fastSpatialSpec(), initialScale = 0.65f) + fadeIn(motionScheme.fastEffectsSpec()))
+                                            .togetherWith(scaleOut(motionScheme.fastSpatialSpec(), targetScale = 0.6f) + fadeOut(motionScheme.fastEffectsSpec()))
+                                    },
+                                    label = "standings_fav_icon"
+                                ) { fav ->
+                                    Icon(
+                                        imageVector = if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
                                     )
                                 }
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = extra.favoritesOnly,
+                                    style = if (favoritesOnly) {
+                                        MaterialTheme.typography.labelLargeEmphasized
+                                    } else {
+                                        MaterialTheme.typography.labelLarge
+                                    },
+                                    maxLines = 2
+                                )
                             }
                         }
                     }
@@ -481,51 +482,58 @@ fun StandingsNewsScreen(
                                 }
                                 Text(extra.tapColumnSortHint, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f), maxLines = 2)
                             }
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                            val sortInteractions = remember(sortChips.size) { List(sortChips.size) { MutableInteractionSource() } }
+                            ButtonGroup(
+                                overflowIndicator = { menuState -> ButtonGroupDefaults.OverflowIndicator(menuState = menuState) }
                             ) {
-                                sortChips.forEach { (mode, label) ->
+                                sortChips.forEachIndexed { idx, (mode, label) ->
                                     val selectedSort = sortMode == mode
-                                    val sortBg by animateColorAsState(
-                                        targetValue = if (selectedSort) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        animationSpec = motionScheme.fastEffectsSpec(),
-                                        label = "standings_sort_bg"
-                                    )
-                                    val sortFg by animateColorAsState(
-                                        targetValue = if (selectedSort) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        animationSpec = motionScheme.fastEffectsSpec(),
-                                        label = "standings_sort_fg"
-                                    )
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .height(48.dp)
-                                            .clip(CircleShape)
-                                            .selectable(selected = selectedSort, role = Role.RadioButton) {
-                                                sortMode = if (sortMode == mode) 0 else mode
-                                            }
-                                            .testTag("standings_sort_chip_$mode")
-                                    ) {
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = sortBg,
-                                            modifier = Modifier.height(30.dp)
-                                        ) {
-                                            Box(
-                                                contentAlignment = Alignment.Center,
-                                                modifier = Modifier.padding(horizontal = 12.dp)
+                                    customItem(
+                                        buttonGroupContent = {
+                                            ToggleButton(
+                                                checked = selectedSort,
+                                                onCheckedChange = {
+                                                    sortMode = if (sortMode == mode) 0 else mode
+                                                },
+                                                shapes = when (idx) {
+                                                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                                    sortChips.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                                                },
+                                                colors = ToggleButtonDefaults.colors(
+                                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                                    checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                                ),
+                                                interactionSource = sortInteractions[idx],
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .animateWidth(sortInteractions[idx])
+                                                    .testTag("standings_sort_chip_$mode")
                                             ) {
                                                 Text(
                                                     text = if (selectedSort) "$label ▼" else label,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = if (selectedSort) FontWeight.Bold else FontWeight.Medium,
-                                                    color = sortFg,
+                                                    style = if (selectedSort) {
+                                                        MaterialTheme.typography.labelMediumEmphasized
+                                                    } else {
+                                                        MaterialTheme.typography.labelMedium
+                                                    },
                                                     maxLines = 2
                                                 )
                                             }
+                                        },
+                                        menuContent = { menu ->
+                                            DropdownMenuItem(
+                                                text = { Text(label) },
+                                                onClick = {
+                                                    sortMode = if (sortMode == mode) 0 else mode
+                                                    menu.dismiss()
+                                                }
+                                            )
                                         }
-                                    }
+                                    )
                                 }
                             }
                         }
@@ -733,7 +741,7 @@ private fun TopThreePodiumCard(
     val third = topThree[2]
 
     Surface(
-        shape = MaterialTheme.shapes.large,
+        shape = MaterialTheme.shapes.extraLarge,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         tonalElevation = 2.dp,
         modifier = Modifier.fillMaxWidth()
@@ -914,12 +922,14 @@ private fun PodiumSlot(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun StandingTableHeader(
     isSoccer: Boolean,
     sortMode: Int = 0
 ) {
     val strings = appStrings
+    val extra = extraStrings
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -928,7 +938,7 @@ private fun StandingTableHeader(
     ) {
         Text(
             text = if (sortMode == 0) "#▼" else "#",
-            style = MaterialTheme.typography.labelSmall,
+            style = if (sortMode == 0) MaterialTheme.typography.labelSmallEmphasized else MaterialTheme.typography.labelSmall,
             color = if (sortMode == 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 2,
             modifier = Modifier.width(28.dp)
@@ -938,7 +948,7 @@ private fun StandingTableHeader(
             Text(strings.tablePlayed, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 2, modifier = Modifier.width(30.dp))
             Text(
                 text = if (sortMode == 1) "${strings.tableWins}▼/${strings.tableDraws}/${strings.tableLosses}" else "${strings.tableWins}/${strings.tableDraws}/${strings.tableLosses}",
-                style = MaterialTheme.typography.labelSmall,
+                style = if (sortMode == 1) MaterialTheme.typography.labelSmallEmphasized else MaterialTheme.typography.labelSmall,
                 color = if (sortMode == 1) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
@@ -946,7 +956,7 @@ private fun StandingTableHeader(
             )
             Text(
                 text = if (sortMode == 2) "${strings.tablePts}▼" else strings.tablePts,
-                style = MaterialTheme.typography.labelSmall,
+                style = if (sortMode == 2) MaterialTheme.typography.labelSmallEmphasized else MaterialTheme.typography.labelSmall,
                 color = if (sortMode == 2) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.End,
                 maxLines = 2,
@@ -955,7 +965,7 @@ private fun StandingTableHeader(
         } else {
             Text(
                 text = if (sortMode == 1) "${strings.tableWins}▼" else strings.tableWins,
-                style = MaterialTheme.typography.labelSmall,
+                style = if (sortMode == 1) MaterialTheme.typography.labelSmallEmphasized else MaterialTheme.typography.labelSmall,
                 color = if (sortMode == 1) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
@@ -964,17 +974,25 @@ private fun StandingTableHeader(
             Text(strings.tableLosses, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 2, modifier = Modifier.width(36.dp))
             Text(
                 text = if (sortMode == 2) "${strings.tableWinPct}▼" else strings.tableWinPct,
-                style = MaterialTheme.typography.labelSmall,
+                style = if (sortMode == 2) MaterialTheme.typography.labelSmallEmphasized else MaterialTheme.typography.labelSmall,
                 color = if (sortMode == 2) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.End,
                 maxLines = 2,
                 modifier = Modifier.width(56.dp)
             )
-            Text("STRK", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 2, modifier = Modifier.width(48.dp).padding(end = 6.dp))
+            Text(
+                text = extra.tableStreak,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.End,
+                maxLines = 2,
+                modifier = Modifier.width(52.dp).padding(end = 6.dp)
+            )
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun StandingRowItem(
     row: StandingRow,
@@ -1086,7 +1104,7 @@ private fun StandingRowItem(
                     Column(modifier = Modifier.weight(1f, fill = false)) {
                         Text(
                             text = row.teamName,
-                            style = MaterialTheme.typography.titleSmall,
+                            style = if (isFavorite) MaterialTheme.typography.titleSmallEmphasized else MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 2,
                             overflow = TextOverflow.Visible
@@ -1137,7 +1155,7 @@ private fun StandingRowItem(
                     val isWinStreak = row.streak.startsWith("W")
                     Box(
                         modifier = Modifier
-                            .width(48.dp)
+                            .width(52.dp)
                             .clip(CircleShape)
                             .background(
                                 if (isWinStreak) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
